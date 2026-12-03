@@ -18,9 +18,15 @@ import { createEvolvablePBRMaterial } from "@/editions/pbr-evolution-shader";
 import type { EvolutionStyleId, SculptureEdition } from "@/editions/types";
 import { cinematicAudio } from "@/lib/cinematic-audio";
 import {
-  DEFAULT_RING_SPEC,
+  INNER_RING_SPEC,
+  OUTER_RING_SPEC,
+  SCULPTURE_CAD_SPEC,
+  createSculptedRingGeometry,
+  createSovereignHaloGeometry,
+  evalRingSpinePoint,
+} from "@/lib/sculpture-geometry";
+import {
   InterlockedSculpturePhysics,
-  evalSquircleSpinePoint,
   type SculptureInteractionState,
 } from "@/lib/sculpture-physics";
 import type { CountdownMode } from "@/lib/timepiece-engine";
@@ -39,7 +45,7 @@ export interface SculptureSequenceCommand {
 
 export interface RingGlowCommand {
   id: number;
-  /** "zed" = larger primary Ring A; "nhic" = companion intertwined Ring B; "both" = both rings softly in harmony. */
+  /** "nhic" = Outer Ring (Ø 240 mm, t = 8 mm); "zed" = Inner Ring (Ø 180 mm, t = 5 mm); "both" = both rings softly in harmony. */
   target: "zed" | "nhic" | "both";
 }
 
@@ -63,131 +69,6 @@ export interface IntertwinedRingsSceneProps {
     commandId: number,
     kind: SculptureSequenceCommand["kind"]
   ) => void;
-}
-
-/**
- * Generates a C∞-smooth sculptural rounded-squircle ribbon BufferGeometry matching
- * DEFAULT_RING_SPEC dimensions so visual mesh and solid capsule colliders stay synchronized.
- */
-function createTitaniumRibbonGeometry(
-  majorRadius = DEFAULT_RING_SPEC.majorRadius,
-  minorRadius = DEFAULT_RING_SPEC.minorRadius,
-  halfWidth = 0.235,
-  halfDepth = 0.125,
-  cantAngleRad = 0.36,
-  curveSegments = 240,
-  profileSegments = 36
-): THREE.BufferGeometry {
-  const geometry = new THREE.BufferGeometry();
-
-  const cols = curveSegments + 1;
-  const rows = profileSegments + 1;
-  const vertexCount = cols * rows;
-
-  const positions = new Float32Array(vertexCount * 3);
-  const uvs = new Float32Array(vertexCount * 2);
-  const indices: number[] = [];
-
-  const cosCant = Math.cos(cantAngleRad);
-  const sinCant = Math.sin(cantAngleRad);
-
-  const pPrev = new THREE.Vector3();
-  const pCurr = new THREE.Vector3();
-  const pNext = new THREE.Vector3();
-  const tangent = new THREE.Vector3();
-  const normal2D = new THREE.Vector3();
-  const binormal = new THREE.Vector3(0, 0, 1);
-  const axisW = new THREE.Vector3();
-  const axisD = new THREE.Vector3();
-
-  const eps = 1e-4;
-
-  for (let i = 0; i <= curveSegments; i++) {
-    const uRatio = i / curveSegments;
-    const t = uRatio * Math.PI * 2;
-
-    evalSquircleSpinePoint(t, majorRadius, minorRadius, pCurr);
-    evalSquircleSpinePoint(t - eps, majorRadius, minorRadius, pPrev);
-    evalSquircleSpinePoint(t + eps, majorRadius, minorRadius, pNext);
-
-    tangent.subVectors(pNext, pPrev).normalize();
-    normal2D.set(tangent.y, -tangent.x, 0).normalize();
-
-    axisW
-      .copy(normal2D)
-      .multiplyScalar(cosCant)
-      .addScaledVector(binormal, sinCant);
-    axisD
-      .copy(normal2D)
-      .multiplyScalar(-sinCant)
-      .addScaledVector(binormal, cosCant);
-
-    for (let j = 0; j <= profileSegments; j++) {
-      const vRatio = j / profileSegments;
-      const phi = vRatio * Math.PI * 2;
-      const cp = Math.cos(phi);
-      const sp = Math.sin(phi);
-
-      const localW = halfWidth * cp * (1 + 0.15 * sp * sp);
-      const localD = halfDepth * sp * (1 + 0.15 * cp * cp);
-
-      const idx = i * rows + j;
-      const pIdx = idx * 3;
-      const uvIdx = idx * 2;
-
-      positions[pIdx] = pCurr.x + axisW.x * localW + axisD.x * localD;
-      positions[pIdx + 1] = pCurr.y + axisW.y * localW + axisD.y * localD;
-      positions[pIdx + 2] = pCurr.z + axisW.z * localW + axisD.z * localD;
-
-      uvs[uvIdx] = uRatio * 6;
-      uvs[uvIdx + 1] = vRatio;
-    }
-  }
-
-  for (let i = 0; i < curveSegments; i++) {
-    for (let j = 0; j < profileSegments; j++) {
-      const a = i * rows + j;
-      const b = (i + 1) * rows + j;
-      const c = (i + 1) * rows + (j + 1);
-      const d = i * rows + (j + 1);
-
-      indices.push(a, b, d);
-      indices.push(b, c, d);
-    }
-  }
-
-  geometry.setIndex(indices);
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
-  geometry.computeVertexNormals();
-
-  // Weld periodic seam normals so reflections wrap seamlessly around the full loop
-  const normalAttr = geometry.getAttribute("normal") as THREE.BufferAttribute;
-  const nA = new THREE.Vector3();
-  const nB = new THREE.Vector3();
-
-  for (let j = 0; j <= profileSegments; j++) {
-    const idxStart = j;
-    const idxEnd = curveSegments * rows + j;
-    nA.fromBufferAttribute(normalAttr, idxStart);
-    nB.fromBufferAttribute(normalAttr, idxEnd);
-    nA.add(nB).normalize();
-    normalAttr.setXYZ(idxStart, nA.x, nA.y, nA.z);
-    normalAttr.setXYZ(idxEnd, nA.x, nA.y, nA.z);
-  }
-
-  for (let i = 0; i <= curveSegments; i++) {
-    const idxStart = i * rows;
-    const idxEnd = i * rows + profileSegments;
-    nA.fromBufferAttribute(normalAttr, idxStart);
-    nB.fromBufferAttribute(normalAttr, idxEnd);
-    nA.add(nB).normalize();
-    normalAttr.setXYZ(idxStart, nA.x, nA.y, nA.z);
-    normalAttr.setXYZ(idxEnd, nA.x, nA.y, nA.z);
-  }
-
-  normalAttr.needsUpdate = true;
-  return geometry;
 }
 
 function createBrushedTitaniumTexture(): THREE.CanvasTexture {
@@ -478,27 +359,24 @@ export function IntertwinedRingsScene({
     scene.environment = envTexture;
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
-    let baseCameraZ = 7.45;
+    let baseCameraZ = 7.55;
     let smoothBaseCamZ = baseCameraZ;
     camera.position.set(0, 0, baseCameraZ);
     camera.lookAt(0, 0, 0);
 
-    // Sculptural geometries synchronized with DEFAULT_RING_SPEC
-    const ribbonGeometry = createTitaniumRibbonGeometry(
-      DEFAULT_RING_SPEC.majorRadius,
-      DEFAULT_RING_SPEC.minorRadius,
-      0.235,
-      0.125,
-      0.36,
-      isLowPowerDevice ? 180 : 240,
-      isLowPowerDevice ? 28 : 36
-    );
-    const innerHaloGeometry = createTitaniumRibbonGeometry(
-      1.26,
-      1.26,
-      0.072,
-      0.056,
-      0.52,
+    // Exact shared Option IV CAD geometries — identical 1:1 to Blueprint 3D Wireframe & Orthographic Specs
+    // Outer Ring (NHIC): Ø 240 mm, t = 8 mm chamfered bar | Inner Ring (ZED): Ø 180 mm, t = 5 mm chamfered bar
+    const outerRingGeometry = createSculptedRingGeometry(OUTER_RING_SPEC, {
+      curveSegments: isLowPowerDevice ? 180 : 240,
+      profileSegments: isLowPowerDevice ? 28 : 36,
+      uRepeat: 6,
+    });
+    const innerRingGeometry = createSculptedRingGeometry(INNER_RING_SPEC, {
+      curveSegments: isLowPowerDevice ? 160 : 216,
+      profileSegments: isLowPowerDevice ? 24 : 32,
+      uRepeat: 6,
+    });
+    const innerHaloGeometry = createSovereignHaloGeometry(
       isLowPowerDevice ? 140 : 192,
       24
     );
@@ -524,14 +402,12 @@ export function IntertwinedRingsScene({
     const sculptureGroup = new THREE.Group();
     scene.add(sculptureGroup);
 
-    // Ring A (ZED) carries a subtly bolder outer sculptural proportion; Ring B (NHIC) is the sleeker interlocked companion
-    const ringAMesh = new THREE.Mesh(ribbonGeometry, handleA.material);
-    ringAMesh.scale.setScalar(1.04);
+    // Ring A = Outer Ring (NHIC, Ø 240 mm, t = 8 mm); Ring B = Inner Ring (ZED, Ø 180 mm, t = 5 mm)
+    const ringAMesh = new THREE.Mesh(outerRingGeometry, handleA.material);
     ringAMesh.castShadow = true;
     ringAMesh.receiveShadow = true;
 
-    const ringBMesh = new THREE.Mesh(ribbonGeometry, handleB.material);
-    ringBMesh.scale.setScalar(0.96);
+    const ringBMesh = new THREE.Mesh(innerRingGeometry, handleB.material);
     ringBMesh.castShadow = true;
     ringBMesh.receiveShadow = true;
 
@@ -581,8 +457,8 @@ export function IntertwinedRingsScene({
     rippleCoreLight.position.set(0, 0, 0.45);
     scene.add(rippleCoreLight);
 
-    // Grounded Contact Shadows beneath the sculpture
-    const shadowGeo = new THREE.PlaneGeometry(3.9, 0.95);
+    // Grounded Contact Shadows beneath the Ø 240 × 200 mm sculpture footprint
+    const shadowGeo = new THREE.PlaneGeometry(4.2, 0.92);
     const shadowMat = new THREE.MeshBasicMaterial({
       map: shadowTexture,
       transparent: true,
@@ -590,9 +466,9 @@ export function IntertwinedRingsScene({
       depthWrite: false,
     });
     const leftShadow = new THREE.Mesh(shadowGeo, shadowMat);
-    leftShadow.position.set(-1.46, -2.54, -0.4);
+    leftShadow.position.set(-0.55, -2.46, -0.35);
     const rightShadow = new THREE.Mesh(shadowGeo, shadowMat);
-    rightShadow.position.set(1.46, -2.54, -0.4);
+    rightShadow.position.set(1.05, -2.48, -0.25);
     scene.add(leftShadow);
     scene.add(rightShadow);
 
@@ -637,10 +513,10 @@ export function IntertwinedRingsScene({
     pointerLight.position.set(0, 0.6, 4.6);
     scene.add(pointerLight);
 
-    // Fixed-timestep Rigid-Body Hollow-Ring Physics Engine
-    const physics = new InterlockedSculpturePhysics(DEFAULT_RING_SPEC);
+    // Fixed-timestep Rigid-Body Hollow-Ring Physics Engine (synchronized with SCULPTURE_CAD_SPEC)
+    const physics = new InterlockedSculpturePhysics(SCULPTURE_CAD_SPEC);
 
-    // Responsive sizing (keeps background ripple circular across desktop & portrait mobile)
+    // Responsive sizing (keeps Ø 240 × 200 mm sculpture & circular ripple framed across all viewports)
     const updateSize = () => {
       const width = container.clientWidth || window.innerWidth;
       const height = container.clientHeight || window.innerHeight;
@@ -649,11 +525,11 @@ export function IntertwinedRingsScene({
       backgroundRipple.setAspect(camera.aspect);
 
       if (camera.aspect < 0.65) {
-        baseCameraZ = 12.2;
+        baseCameraZ = 12.8;
       } else if (camera.aspect < 0.95) {
-        baseCameraZ = 10.2;
+        baseCameraZ = 10.4;
       } else {
-        baseCameraZ = 7.45;
+        baseCameraZ = 7.55;
       }
       camera.updateProjectionMatrix();
     };
@@ -1007,10 +883,10 @@ export function IntertwinedRingsScene({
     let lastTimestamp = performance.now();
     let rafId: number | null = null;
 
-    // Personal Signature Ring Highlight Pulse State (ZED = Ring A, NHIC = Ring B)
+    // Personal Signature Ring Highlight Pulse State (NHIC = Outer Ring A, ZED = Inner Ring B)
     let appliedRingGlowId = -1;
-    let zedGlowElapsed = -1;
     let nhicGlowElapsed = -1;
+    let zedGlowElapsed = -1;
     const RING_GLOW_DURATION_SEC = 2.4;
 
     const evalRingGlowEnvelope = (elapsedSec: number): { intensity: number; sweepRad: number } => {
@@ -1242,27 +1118,27 @@ export function IntertwinedRingsScene({
       handleB.uniforms.uTime.value = shaderTime;
       handleInner.uniforms.uTime.value = shaderTime;
 
-      // Update Signature Personal Ring Glow (ZED = Ring A, NHIC = Ring B)
+      // Update Signature Personal Ring Glow (NHIC = Outer Ring A, ZED = Inner Ring B)
       if (isSequencePlaying || isEntranceActive) {
-        zedGlowElapsed = -1;
         nhicGlowElapsed = -1;
+        zedGlowElapsed = -1;
         handleA.uniforms.uHighlightGlow.value = 0;
         handleB.uniforms.uHighlightGlow.value = 0;
       } else {
-        if (zedGlowElapsed >= 0) {
-          zedGlowElapsed += dt;
-          if (zedGlowElapsed >= RING_GLOW_DURATION_SEC) zedGlowElapsed = -1;
-        }
         if (nhicGlowElapsed >= 0) {
           nhicGlowElapsed += dt;
           if (nhicGlowElapsed >= RING_GLOW_DURATION_SEC) nhicGlowElapsed = -1;
         }
-        const zedGlow = evalRingGlowEnvelope(zedGlowElapsed);
+        if (zedGlowElapsed >= 0) {
+          zedGlowElapsed += dt;
+          if (zedGlowElapsed >= RING_GLOW_DURATION_SEC) zedGlowElapsed = -1;
+        }
         const nhicGlow = evalRingGlowEnvelope(nhicGlowElapsed);
-        handleA.uniforms.uHighlightGlow.value = zedGlow.intensity;
-        handleA.uniforms.uHighlightSweep.value = zedGlow.sweepRad;
-        handleB.uniforms.uHighlightGlow.value = nhicGlow.intensity;
-        handleB.uniforms.uHighlightSweep.value = nhicGlow.sweepRad;
+        const zedGlow = evalRingGlowEnvelope(zedGlowElapsed);
+        handleA.uniforms.uHighlightGlow.value = nhicGlow.intensity;
+        handleA.uniforms.uHighlightSweep.value = nhicGlow.sweepRad;
+        handleB.uniforms.uHighlightGlow.value = zedGlow.intensity;
+        handleB.uniforms.uHighlightSweep.value = zedGlow.sweepRad;
       }
 
       // Feed authoritative choreography offsets cleanly (Entrance OR Evolution, never competing!)
@@ -1338,14 +1214,17 @@ export function IntertwinedRingsScene({
         const swirlSpeed = evoFrame.phase === "rewind" ? -1.4 : 1.85;
 
         for (let i = 0; i < particleData.count; i++) {
+          const isOuterRing = particleData.ringFlags[i] === 0;
+          const ringSpec = isOuterRing ? OUTER_RING_SPEC : INNER_RING_SPEC;
           const tAngle =
             particleData.baseAngles[i] +
             shaderTime * swirlSpeed * 0.35 +
             particleData.phaseOffsets[i] * 0.25;
-          evalSquircleSpinePoint(
+          evalRingSpinePoint(
             tAngle,
-            DEFAULT_RING_SPEC.majorRadius,
-            DEFAULT_RING_SPEC.minorRadius,
+            ringSpec.majorRadius,
+            ringSpec.minorRadius,
+            ringSpec.ovalFullness,
             spineTmp
           );
 
@@ -1353,16 +1232,16 @@ export function IntertwinedRingsScene({
             particleData.radialOffsets[i] *
             spread *
             (0.55 + 0.45 * Math.sin(shaderTime * 3.1 + particleData.phaseOffsets[i]));
-          spineTmp.x *= 1 + lift * 0.24;
-          spineTmp.y *= 1 + lift * 0.24;
+          spineTmp.x *= 1 + lift * 0.22;
+          spineTmp.y *= 1 + lift * 0.22;
           spineTmp.z =
             Math.cos(shaderTime * 2.4 + particleData.phaseOffsets[i]) * lift;
 
-          const targetRingQuat =
-            particleData.ringFlags[i] === 0
-              ? physOut.ringA.quaternion
-              : physOut.ringB.quaternion;
-          transformedTmp.copy(spineTmp).applyQuaternion(targetRingQuat);
+          const targetRingPose = isOuterRing ? physOut.ringA : physOut.ringB;
+          transformedTmp
+            .copy(spineTmp)
+            .applyQuaternion(targetRingPose.quaternion)
+            .add(targetRingPose.position);
 
           const idx3 = i * 3;
           arr[idx3] = transformedTmp.x;
@@ -1580,7 +1459,8 @@ export function IntertwinedRingsScene({
       motionQuery.removeEventListener("change", onMotionPrefChange);
       document.removeEventListener("visibilitychange", handleVisibility);
 
-      ribbonGeometry.dispose();
+      outerRingGeometry.dispose();
+      innerRingGeometry.dispose();
       innerHaloGeometry.dispose();
       particleGeo.dispose();
       backgroundRipple.dispose();
@@ -1631,24 +1511,24 @@ export function IntertwinedRingsScene({
             </linearGradient>
           </defs>
           <ellipse
-            cx="300"
-            cy="210"
-            rx="225"
-            ry="134"
-            transform="rotate(-35 300 210)"
+            cx="296"
+            cy="202"
+            rx="218"
+            ry="178"
+            transform="rotate(-10 296 202)"
             fill="none"
             stroke="url(#fallbackGradA)"
             strokeWidth="34"
           />
           <ellipse
-            cx="300"
-            cy="210"
-            rx="225"
-            ry="134"
-            transform="rotate(35 300 210)"
+            cx="362"
+            cy="252"
+            rx="156"
+            ry="104"
+            transform="rotate(38 362 252)"
             fill="none"
             stroke="url(#fallbackGradB)"
-            strokeWidth="34"
+            strokeWidth="22"
           />
         </svg>
       </div>

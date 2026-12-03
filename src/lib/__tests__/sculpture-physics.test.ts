@@ -2,13 +2,54 @@ import { describe, expect, it } from "vitest";
 import { evaluateEntranceFrame } from "@/editions/entrance-choreography";
 import { EVOLUTION_STYLE_MODULES } from "@/editions/evolution-choreography";
 import {
-  DEFAULT_RING_SPEC,
-  InterlockedSculpturePhysics,
-} from "@/lib/sculpture-physics";
+  INNER_RING_SPEC,
+  OUTER_RING_SPEC,
+  SCULPTURE_CAD_SPEC,
+  computeGaussLinkingNumber,
+  computeSculptureOrthographicExtentsMm,
+} from "@/lib/sculpture-geometry";
+import { InterlockedSculpturePhysics } from "@/lib/sculpture-physics";
+
+describe("Option IV Unified CAD Geometry & Orthographic Specification", () => {
+  it("matches exact blueprint dimensions (Ø 240 mm × 200 mm × 90 mm, Ø 180 mm inner, t = 8 mm / 5 mm) and forms a true Hopf link", () => {
+    const extents = computeSculptureOrthographicExtentsMm();
+    const linkingNumber = Math.abs(computeGaussLinkingNumber());
+
+    // Orthographic envelope matches Front (Ø 240 × 200 mm), Side (90 × 200 mm), Top (Ø 240 × 90 mm)
+    expect(extents.widthMm).toBeGreaterThan(238.5);
+    expect(extents.widthMm).toBeLessThan(241.5);
+    expect(extents.heightMm).toBeGreaterThan(198.5);
+    expect(extents.heightMm).toBeLessThan(201.5);
+    expect(extents.depthMm).toBeGreaterThan(88.5);
+    expect(extents.depthMm).toBeLessThan(91.5);
+
+    // Centered cleanly around sculpture origin
+    expect(Math.abs(extents.centerMm[0])).toBeLessThan(1.5);
+    expect(Math.abs(extents.centerMm[1])).toBeLessThan(1.5);
+    expect(Math.abs(extents.centerMm[2])).toBeLessThan(1.5);
+
+    // Inner Ring (ZED) exact Ø 180 mm outer diameter
+    const innerOuterDiameterMm =
+      (INNER_RING_SPEC.mm.majorRadius + INNER_RING_SPEC.mm.halfWidth) * 2;
+    expect(innerOuterDiameterMm).toBeCloseTo(180, 1);
+
+    // Section A-A exact thickness t = 8 mm (NHIC) & t = 5 mm (ZED) and exact 8:5 band ratio
+    expect(OUTER_RING_SPEC.mm.halfDepth * 2).toBeCloseTo(8.0, 2);
+    expect(INNER_RING_SPEC.mm.halfDepth * 2).toBeCloseTo(5.0, 2);
+    expect(OUTER_RING_SPEC.mm.halfWidth / INNER_RING_SPEC.mm.halfWidth).toBeCloseTo(
+      8 / 5,
+      3
+    );
+
+    // Mathematically proven true Hopf interlocking (|Lk| === 1)
+    expect(linkingNumber).toBeGreaterThan(0.98);
+    expect(linkingNumber).toBeLessThan(1.02);
+  });
+});
 
 describe("Interlocked Hollow-Ring Rigid-Body Physics Engine", () => {
   it("maintains strict positive surface clearance (ZERO penetration) across continuous ambient motion", () => {
-    const physics = new InterlockedSculpturePhysics(DEFAULT_RING_SPEC);
+    const physics = new InterlockedSculpturePhysics(SCULPTURE_CAD_SPEC);
     let minClearanceObserved = Number.POSITIVE_INFINITY;
 
     for (let i = 0; i < 600; i++) {
@@ -34,15 +75,14 @@ describe("Interlocked Hollow-Ring Rigid-Body Physics Engine", () => {
       }
     }
 
-    // Strict zero-penetration invariant across all 36x36 solid capsule pairs
+    // Strict zero-penetration invariant across all 40×36 unequal solid capsule pairs
     expect(minClearanceObserved).toBeGreaterThan(0.03);
   });
 
   it("remains smooth and vibration-free under extreme rapid dragging, direction reversals, and rotational boundaries", () => {
-    const physics = new InterlockedSculpturePhysics(DEFAULT_RING_SPEC);
+    const physics = new InterlockedSculpturePhysics(SCULPTURE_CAD_SPEC);
     physics.beginGrab();
 
-    // Aggressively drag far past rotational limits and rapidly reverse direction
     const deltas = [
       300, 300, 300, 300, 300, 300, // Push hard into positive boundary
       -10, 10, -10, 10,             // Micro oscillation at limit
@@ -100,7 +140,6 @@ describe("Interlocked Hollow-Ring Rigid-Body Physics Engine", () => {
       prevQuat.copy(out.groupQuaternion);
     }
 
-    // Release and verify smooth, monotonic damping without shaking
     physics.releaseGrab();
     for (let i = 0; i < 180; i++) {
       const out = physics.step({
@@ -130,7 +169,7 @@ describe("Interlocked Hollow-Ring Rigid-Body Physics Engine", () => {
 
   it("maintains strict positive clearance across all 15 cinematic evolution styles", () => {
     for (const styleMod of Object.values(EVOLUTION_STYLE_MODULES)) {
-      const physics = new InterlockedSculpturePhysics(DEFAULT_RING_SPEC);
+      const physics = new InterlockedSculpturePhysics(SCULPTURE_CAD_SPEC);
       let minClearance = Number.POSITIVE_INFINITY;
 
       for (let i = 0; i <= 120; i++) {
@@ -160,7 +199,7 @@ describe("Interlocked Hollow-Ring Rigid-Body Physics Engine", () => {
   });
 
   it("maintains strict positive clearance and zero-snap handoff throughout the 3-second website entrance animation", () => {
-    const physics = new InterlockedSculpturePhysics(DEFAULT_RING_SPEC);
+    const physics = new InterlockedSculpturePhysics(SCULPTURE_CAD_SPEC);
     const start = evaluateEntranceFrame(0, false);
     physics.snapToInitialPose(
       start.groupYaw,
@@ -191,7 +230,6 @@ describe("Interlocked Hollow-Ring Rigid-Body Physics Engine", () => {
       })
       .groupQuaternion.clone();
 
-    // Simulate full 3.0s entrance at 60fps + 1.0s seamless ambient handoff
     for (let i = 1; i <= 240; i++) {
       const inEntrance = i <= 180;
       const eFrame = inEntrance ? evaluateEntranceFrame(i / 180, false) : null;
@@ -220,7 +258,6 @@ describe("Interlocked Hollow-Ring Rigid-Body Physics Engine", () => {
     }
 
     expect(minClearance).toBeGreaterThan(0.03);
-    // Smooth continuous angular velocity across entrance & ambient handoff (zero snap!)
     expect(maxStepAngle).toBeLessThan(0.08);
   });
 });

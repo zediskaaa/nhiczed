@@ -1,4 +1,12 @@
 import * as THREE from "three";
+import {
+  INNER_RING_SPEC,
+  OUTER_RING_SPEC,
+  SCULPTURE_CAD_SPEC,
+  evalRingSpinePoint,
+  type ArchitecturalRingSpec,
+  type SculptureCADSpecification,
+} from "@/lib/sculpture-geometry";
 
 export type SculptureInteractionState =
   | "entrance"
@@ -12,50 +20,24 @@ export type SculptureInteractionState =
   | "replay-rewind"
   | "returning-to-ambient";
 
-export interface RingGeometrySpec {
-  majorRadius: number;
-  minorRadius: number;
-  /** Conservative solid capsule radius enclosing the chamfered ribbon thickness. */
-  collisionRadius: number;
-  capsuleCount: number;
-}
-
-export const DEFAULT_RING_SPEC: RingGeometrySpec = {
-  majorRadius: 2.92,
-  minorRadius: 1.76,
-  collisionRadius: 0.265,
-  capsuleCount: 36,
-};
+export { INNER_RING_SPEC, OUTER_RING_SPEC, SCULPTURE_CAD_SPEC };
 
 /**
- * Evaluates a point on the C∞ rounded-squircle spine in the ring's local XY plane.
+ * Builds local-space centerline vertices representing a hollow curved architectural ring
+ * as a closed chain of solid 3D capsule segments (never filling the hollow opening).
  */
-export function evalSquircleSpinePoint(
-  t: number,
-  majorRadius: number,
-  minorRadius: number,
-  out: THREE.Vector3
-): THREE.Vector3 {
-  const ct = Math.cos(t);
-  const st = Math.sin(t);
-  const x = majorRadius * ct * (1 + 0.105 * st * st);
-  const y = minorRadius * st * (1 + 0.105 * ct * ct);
-  return out.set(x, y, 0);
-}
-
-/**
- * Builds local-space centerline vertices representing a hollow curved ring as a
- * closed chain of solid 3D capsule segments (never filling the hollow center).
- */
-export function buildRingCapsuleChain(spec: RingGeometrySpec): THREE.Vector3[] {
+export function buildRingCapsuleChain(
+  spec: ArchitecturalRingSpec
+): THREE.Vector3[] {
   const pts: THREE.Vector3[] = [];
   for (let i = 0; i < spec.capsuleCount; i++) {
     const t = (i / spec.capsuleCount) * Math.PI * 2;
     pts.push(
-      evalSquircleSpinePoint(
+      evalRingSpinePoint(
         t,
         spec.majorRadius,
         spec.minorRadius,
+        spec.ovalFullness,
         new THREE.Vector3()
       )
     );
@@ -140,56 +122,62 @@ export function segmentSegmentDistanceSq(
 }
 
 export interface RingContactAnalysis {
-  /** Signed surface distance (centerlineDistance - 2 * collisionRadius). Strictly > 0 means zero penetration. */
+  /** Signed surface distance (centerlineDistance - (radiusOuter + radiusInner)). Strictly > 0 means ZERO penetration. */
   minSurfaceClearance: number;
-  closestPointA: THREE.Vector3;
-  closestPointB: THREE.Vector3;
-  /** Unit normal pointing from Ring B toward Ring A at closest approach. */
-  normalBtoA: THREE.Vector3;
+  closestPointOuter: THREE.Vector3;
+  closestPointInner: THREE.Vector3;
+  /** Unit normal pointing from Inner Ring (ZED) toward Outer Ring (NHIC) at closest approach. */
+  normalInnerToOuter: THREE.Vector3;
 }
 
 /**
  * Computes exact narrow-phase hollow-ring clearance across all compound capsule segments
- * of Ring A and Ring B given their current rigid-body matrices.
+ * of Outer Ring (NHIC) and Inner Ring (ZED) given their current rigid-body matrices.
  */
 export function evaluateHollowRingClearance(
-  localChain: THREE.Vector3[],
-  matrixA: THREE.Matrix4,
-  matrixB: THREE.Matrix4,
-  collisionRadius: number,
-  scratchA: THREE.Vector3[],
-  scratchB: THREE.Vector3[]
+  localChainOuter: THREE.Vector3[],
+  localChainInner: THREE.Vector3[],
+  matrixOuter: THREE.Matrix4,
+  matrixInner: THREE.Matrix4,
+  collisionRadiusOuter: number,
+  collisionRadiusInner: number,
+  scratchOuter: THREE.Vector3[],
+  scratchInner: THREE.Vector3[]
 ): RingContactAnalysis {
-  const n = localChain.length;
-  for (let i = 0; i < n; i++) {
-    scratchA[i].copy(localChain[i]).applyMatrix4(matrixA);
-    scratchB[i].copy(localChain[i]).applyMatrix4(matrixB);
+  const nOuter = localChainOuter.length;
+  const nInner = localChainInner.length;
+
+  for (let i = 0; i < nOuter; i++) {
+    scratchOuter[i].copy(localChainOuter[i]).applyMatrix4(matrixOuter);
+  }
+  for (let j = 0; j < nInner; j++) {
+    scratchInner[j].copy(localChainInner[j]).applyMatrix4(matrixInner);
   }
 
   let minDistSq = Number.POSITIVE_INFINITY;
-  const bestA = new THREE.Vector3();
-  const bestB = new THREE.Vector3();
-  const tmpA = new THREE.Vector3();
-  const tmpB = new THREE.Vector3();
+  const bestOuter = new THREE.Vector3();
+  const bestInner = new THREE.Vector3();
+  const tmpOuter = new THREE.Vector3();
+  const tmpInner = new THREE.Vector3();
 
-  for (let i = 0; i < n; i++) {
-    const p1 = scratchA[i];
-    const q1 = scratchA[(i + 1) % n];
-    for (let j = 0; j < n; j++) {
-      const p2 = scratchB[j];
-      const q2 = scratchB[(j + 1) % n];
+  for (let i = 0; i < nOuter; i++) {
+    const p1 = scratchOuter[i];
+    const q1 = scratchOuter[(i + 1) % nOuter];
+    for (let j = 0; j < nInner; j++) {
+      const p2 = scratchInner[j];
+      const q2 = scratchInner[(j + 1) % nInner];
 
-      const dSq = segmentSegmentDistanceSq(p1, q1, p2, q2, tmpA, tmpB);
+      const dSq = segmentSegmentDistanceSq(p1, q1, p2, q2, tmpOuter, tmpInner);
       if (dSq < minDistSq) {
         minDistSq = dSq;
-        bestA.copy(tmpA);
-        bestB.copy(tmpB);
+        bestOuter.copy(tmpOuter);
+        bestInner.copy(tmpInner);
       }
     }
   }
 
   const centerDist = Math.sqrt(minDistSq);
-  const normal = new THREE.Vector3().subVectors(bestA, bestB);
+  const normal = new THREE.Vector3().subVectors(bestOuter, bestInner);
   if (normal.lengthSq() > 1e-10) {
     normal.normalize();
   } else {
@@ -197,34 +185,12 @@ export function evaluateHollowRingClearance(
   }
 
   return {
-    minSurfaceClearance: centerDist - collisionRadius * 2,
-    closestPointA: bestA,
-    closestPointB: bestB,
-    normalBtoA: normal,
+    minSurfaceClearance: centerDist - (collisionRadiusOuter + collisionRadiusInner),
+    closestPointOuter: bestOuter,
+    closestPointInner: bestInner,
+    normalInnerToOuter: normal,
   };
 }
-
-/**
- * Computes the equilibrium rigid-body Matrix4 for Ring A or Ring B.
- *
- * Geometric Proof of Non-Intersecting 4-Crossing Interlock:
- * - Ring A has major axis rotated -35.5° (top-left <-> bottom-right) and tilts (+22° X, +22° Y).
- * - Ring B has major axis rotated +35.5° (bottom-left <-> top-right) and tilts (-22° X, -22° Y).
- * - At ALL FOUR projected XY crossings (Top, Bottom, Left, Right), their Z separation exceeds 1.45 units.
- * - Along their shared z = 0 nodal line (y ≈ +x), Ring B is at its outer major tip (r ≈ 2.88)
- *   while Ring A is at its inner minor waist (r ≈ 1.78), giving > 1.0 unit radial air clearance.
- */
-export const BASE_RING_A_ANGLES = {
-  inPlaneZ: THREE.MathUtils.degToRad(-35.5),
-  tiltX: THREE.MathUtils.degToRad(22.5),
-  tiltY: THREE.MathUtils.degToRad(22.5),
-};
-
-export const BASE_RING_B_ANGLES = {
-  inPlaneZ: THREE.MathUtils.degToRad(35.5),
-  tiltX: THREE.MathUtils.degToRad(-22.5),
-  tiltY: THREE.MathUtils.degToRad(-22.5),
-};
 
 export interface RingPhysicsPose {
   quaternion: THREE.Quaternion;
@@ -245,7 +211,7 @@ export interface SculpturePhysicsStepInput {
   /** Normalized cursor [-1..1] for gentle parallax in ambient state. */
   pointerX: number;
   pointerY: number;
-  /** Cinematic offsets during Evolution / Replay / Celebration states. */
+  /** Cinematic offsets during Entrance / Evolution / Replay / Celebration states. */
   cinematicGroupYaw: number;
   cinematicGroupPitch: number;
   cinematicRingSpreadZ: number;
@@ -255,7 +221,9 @@ export interface SculpturePhysicsStepInput {
 export interface SculpturePhysicsOutput {
   groupQuaternion: THREE.Quaternion;
   groupPosition: THREE.Vector3;
+  /** Outer Ring — NHIC (Ø 240 mm, t = 8 mm). */
   ringA: RingPhysicsPose;
+  /** Inner Ring — ZED (Ø 180 mm, t = 5 mm). */
   ringB: RingPhysicsPose;
   minSurfaceClearance: number;
   contactImpulseStrength: number;
@@ -269,24 +237,27 @@ const MAX_DRAG_PITCH = THREE.MathUtils.degToRad(58);
 const MAX_ANGULAR_VEL = 4.2;
 
 /**
- * Fixed-timestep rigid-body & interaction coordinator for the interlocked twin rings.
+ * Fixed-timestep rigid-body & interaction coordinator for the asymmetric
+ * Hopf-interlocked NHIC (Outer Ø 240 mm, t = 8 mm) & ZED (Inner Ø 180 mm, t = 5 mm) rings.
  * - Uses Quaternion SLERP + critically-damped tracking (zeta = 1.0) so dragging is
  *   completely free of shaking, oscillation, or recursive boundary snaps.
- * - Uses compound hollow-ring capsule collision detection (36x36 segments) to guarantee
- *   both rings behave as solid rigid bodies that NEVER penetrate each other.
+ * - Uses exact unequal compound hollow-ring capsule collision detection (40×36 segments)
+ *   to guarantee both solid chamfered architectural bars NEVER penetrate each other.
  */
 export class InterlockedSculpturePhysics {
-  private readonly spec: RingGeometrySpec;
-  private readonly localChain: THREE.Vector3[];
-  private readonly scratchA: THREE.Vector3[];
-  private readonly scratchB: THREE.Vector3[];
+  private readonly outerSpec: ArchitecturalRingSpec;
+  private readonly innerSpec: ArchitecturalRingSpec;
+  private readonly localChainOuter: THREE.Vector3[];
+  private readonly localChainInner: THREE.Vector3[];
+  private readonly scratchOuter: THREE.Vector3[];
+  private readonly scratchInner: THREE.Vector3[];
 
   // Sculpture-level quaternion orientation state (critically damped, zero gimbal lock)
   private currentGroupQuat = new THREE.Quaternion();
   private targetGroupQuat = new THREE.Quaternion();
   private groupPosition = new THREE.Vector3();
 
-  // Smooth user drag state (progressive resistance on delta, never recursive tanh)
+  // Smooth user drag state (progressive hydraulic resistance on delta, never recursive tanh)
   private dragYaw = 0;
   private dragPitch = 0;
   private dragVelYaw = 0;
@@ -298,55 +269,41 @@ export class InterlockedSculpturePhysics {
   private ambientBlend = 1;
   private releaseElapsed = 0;
 
-  // Coupled relative rigid-body degrees of freedom for Ring A & Ring B (with collision impulse response)
-  private relDeltaTiltA = 0;
-  private relDeltaTiltB = 0;
-  private relVelTiltA = 0;
-  private relVelTiltB = 0;
+  // Coupled relative rigid-body dihedral & breathing degrees of freedom
+  private relDihedral = 0;
+  private relDihedralVel = 0;
   private relRadialExpand = 0;
   private relRadialVel = 0;
+  private solverNormalPush = new THREE.Vector3();
 
   // Smoothed velocity history ring buffer for clean release inertia
   private recentDragSamples: Array<{ dyaw: number; dpitch: number; dt: number }> = [];
 
   // Reusable scratch objects to prevent GC pressure at 120Hz
-  private readonly matA = new THREE.Matrix4();
-  private readonly matB = new THREE.Matrix4();
-  private readonly quatA = new THREE.Quaternion();
-  private readonly quatB = new THREE.Quaternion();
-  private readonly posA = new THREE.Vector3();
-  private readonly posB = new THREE.Vector3();
+  private readonly matOuter = new THREE.Matrix4();
+  private readonly matInner = new THREE.Matrix4();
+  private readonly quatOuter = new THREE.Quaternion();
+  private readonly quatInner = new THREE.Quaternion();
+  private readonly posOuter = new THREE.Vector3();
+  private readonly posInner = new THREE.Vector3();
   private readonly unitScale = new THREE.Vector3(1, 1, 1);
-  private readonly eulerTmp = new THREE.Euler(0, 0, 0, "YXZ");
-  private readonly quatTmp1 = new THREE.Quaternion();
-  private readonly quatTmp2 = new THREE.Quaternion();
-  private readonly zAxis = new THREE.Vector3(0, 0, 1);
+  private readonly eulerTmp = new THREE.Euler(0, 0, 0, "XYZ");
+  private readonly groupEulerTmp = new THREE.Euler(0, 0, 0, "YXZ");
 
   private accumulator = 0;
-  private lastClearance = 0.8;
+  private lastClearance = 0.168;
   private lastContactImpulse = 0;
 
-  constructor(spec: RingGeometrySpec = DEFAULT_RING_SPEC) {
-    this.spec = spec;
-    this.localChain = buildRingCapsuleChain(spec);
-    this.scratchA = this.localChain.map(() => new THREE.Vector3());
-    this.scratchB = this.localChain.map(() => new THREE.Vector3());
-    this.composeRingPose(
-      true,
-      0,
-      0,
-      0,
-      this.quatA,
-      this.posA
-    );
-    this.composeRingPose(
-      false,
-      0,
-      0,
-      0,
-      this.quatB,
-      this.posB
-    );
+  constructor(cadSpec: SculptureCADSpecification = SCULPTURE_CAD_SPEC) {
+    this.outerSpec = cadSpec.outer;
+    this.innerSpec = cadSpec.inner;
+    this.localChainOuter = buildRingCapsuleChain(this.outerSpec);
+    this.localChainInner = buildRingCapsuleChain(this.innerSpec);
+    this.scratchOuter = this.localChainOuter.map(() => new THREE.Vector3());
+    this.scratchInner = this.localChainInner.map(() => new THREE.Vector3());
+
+    this.composeOuterPose(0, 0, 0, this.quatOuter, this.posOuter);
+    this.composeInnerPose(0, 0, 0, this.quatInner, this.posInner);
   }
 
   /**
@@ -364,12 +321,19 @@ export class InterlockedSculpturePhysics {
     this.dragPitch = 0;
     this.dragVelYaw = 0;
     this.dragVelPitch = 0;
-    this.eulerTmp.set(pitch, yaw, 0, "YXZ");
-    this.currentGroupQuat.setFromEuler(this.eulerTmp);
+    this.relDihedral = Math.abs(ringTiltDelta) * 0.55;
+    this.relDihedralVel = 0;
+    this.relRadialExpand = Math.max(0, ringSpreadZ);
+    this.relRadialVel = 0;
+    this.solverNormalPush.set(0, 0, 0);
+
+    this.groupEulerTmp.set(pitch, yaw, 0, "YXZ");
+    this.currentGroupQuat.setFromEuler(this.groupEulerTmp);
     this.targetGroupQuat.copy(this.currentGroupQuat);
     this.groupPosition.set(0, 0, 0);
-    this.composeRingPose(true, ringTiltDelta, 0, ringSpreadZ, this.quatA, this.posA);
-    this.composeRingPose(false, ringTiltDelta, 0, ringSpreadZ, this.quatB, this.posB);
+
+    this.composeOuterPose(0, this.relDihedral, this.relRadialExpand, this.quatOuter, this.posOuter);
+    this.composeInnerPose(0, this.relDihedral, this.relRadialExpand, this.quatInner, this.posInner);
   }
 
   /**
@@ -385,22 +349,23 @@ export class InterlockedSculpturePhysics {
   /**
    * Applies incremental pointer drag with progressive resistance near rotational boundaries.
    * Pushing INTO the limit smoothly decelerates to zero; pulling AWAY has full responsiveness.
-   * Never applies recursive clamping, eliminating boundary vibration completely.
    */
   public applyDragDelta(dxPixels: number, dyPixels: number, dtSec: number): void {
     const sensitivity = 0.0054;
     const rawDYaw = THREE.MathUtils.clamp(dxPixels * sensitivity, -0.32, 0.32);
     const rawDPitch = THREE.MathUtils.clamp(dyPixels * sensitivity, -0.26, 0.26);
 
-    // Progressive hydraulic resistance only when moving further toward a limit
     const yawProgress = Math.min(1, Math.abs(this.dragYaw) / MAX_DRAG_YAW);
-    const pushingYawLimit = Math.sign(rawDYaw) === Math.sign(this.dragYaw) && this.dragYaw !== 0;
+    const pushingYawLimit =
+      Math.sign(rawDYaw) === Math.sign(this.dragYaw) && this.dragYaw !== 0;
     const yawResistance = pushingYawLimit ? Math.pow(1 - yawProgress, 1.65) : 1.0;
 
     const pitchProgress = Math.min(1, Math.abs(this.dragPitch) / MAX_DRAG_PITCH);
     const pushingPitchLimit =
       Math.sign(rawDPitch) === Math.sign(this.dragPitch) && this.dragPitch !== 0;
-    const pitchResistance = pushingPitchLimit ? Math.pow(1 - pitchProgress, 1.85) : 1.0;
+    const pitchResistance = pushingPitchLimit
+      ? Math.pow(1 - pitchProgress, 1.85)
+      : 1.0;
 
     const appliedDYaw = rawDYaw * yawResistance;
     const appliedDPitch = rawDPitch * pitchResistance;
@@ -416,16 +381,11 @@ export class InterlockedSculpturePhysics {
       MAX_DRAG_PITCH
     );
 
-    // Subtle inertial coupling into the twin rings so they feel weighty when dragged
-    this.relVelTiltA = THREE.MathUtils.clamp(
-      this.relVelTiltA + appliedDYaw * 1.4,
-      -1.2,
-      1.2
-    );
-    this.relVelTiltB = THREE.MathUtils.clamp(
-      this.relVelTiltB - appliedDYaw * 1.4,
-      -1.2,
-      1.2
+    // Subtle weighted inertial dihedral shimmer while rotating the rings
+    this.relDihedralVel = THREE.MathUtils.clamp(
+      this.relDihedralVel + Math.abs(appliedDYaw) * 0.45,
+      -0.8,
+      0.8
     );
 
     const safeDt = Math.max(0.004, Math.min(0.05, dtSec));
@@ -463,7 +423,6 @@ export class InterlockedSculpturePhysics {
     const avgYawVel = sumDt > 0 ? sumYaw / sumDt : 0;
     const avgPitchVel = sumDt > 0 ? sumPitch / sumDt : 0;
 
-    // Preserve controlled luxury momentum without wild spinning
     this.dragVelYaw = THREE.MathUtils.clamp(
       avgYawVel * 0.58,
       -MAX_ANGULAR_VEL,
@@ -484,8 +443,7 @@ export class InterlockedSculpturePhysics {
   public resetInteractionVelocities(): void {
     this.dragVelYaw = 0;
     this.dragVelPitch = 0;
-    this.relVelTiltA = 0;
-    this.relVelTiltB = 0;
+    this.relDihedralVel = 0;
     this.relRadialVel = 0;
     this.recentDragSamples.length = 0;
   }
@@ -499,41 +457,63 @@ export class InterlockedSculpturePhysics {
     );
   }
 
-  private composeRingPose(
-    isRingA: boolean,
-    inPlaneDelta: number,
-    tiltDelta: number,
+  /**
+   * Composes Outer Ring (NHIC) pose around its exact Option IV CAD equilibrium.
+   */
+  private composeOuterPose(
+    inPlaneBreath: number,
+    dihedralOpen: number,
     radialBreath: number,
     outQuat: THREE.Quaternion,
     outPos: THREE.Vector3
   ): void {
-    const base = isRingA ? BASE_RING_A_ANGLES : BASE_RING_B_ANGLES;
-    // Dihedral tilt opens/closes symmetrically across ALL FOUR crossings simultaneously
-    const signedDihedral = isRingA ? Math.max(-0.1, tiltDelta) : -Math.max(-0.1, -tiltDelta);
+    const eq = this.outerSpec.equilibrium;
     this.eulerTmp.set(
-      base.tiltX + signedDihedral,
-      base.tiltY + signedDihedral * 0.72,
-      0,
+      eq.rotationRad[0] + dihedralOpen * 0.45,
+      eq.rotationRad[1] - dihedralOpen * 0.55,
+      eq.rotationRad[2] + inPlaneBreath,
       "XYZ"
     );
-    this.quatTmp1.setFromEuler(this.eulerTmp);
+    outQuat.setFromEuler(this.eulerTmp);
 
-    // Local in-plane squircle diagonal rotation
-    this.quatTmp2.setFromAxisAngle(this.zAxis, base.inPlaneZ + inPlaneDelta);
-
-    outQuat.copy(this.quatTmp1).multiply(this.quatTmp2);
-    // Subtle symmetric orthogonal breathing along each ring's own normal axis (never shearing across interlock)
-    const nOffset = radialBreath * 0.12;
+    const spread = radialBreath * 0.14;
     outPos.set(
-      isRingA ? -nOffset : nOffset,
-      isRingA ? nOffset * 0.5 : -nOffset * 0.5,
-      0
+      eq.position[0] - spread * 0.45 + this.solverNormalPush.x * 0.45,
+      eq.position[1] + spread * 0.35 + this.solverNormalPush.y * 0.45,
+      eq.position[2] - spread * 0.35 + this.solverNormalPush.z * 0.45
     );
   }
 
   /**
-   * Advances the physics engine using fixed 120Hz substeps with narrow-phase hollow-ring
-   * compound-capsule collision enforcement.
+   * Composes Inner Ring (ZED) pose around its exact Option IV CAD equilibrium.
+   */
+  private composeInnerPose(
+    inPlaneBreath: number,
+    dihedralOpen: number,
+    radialBreath: number,
+    outQuat: THREE.Quaternion,
+    outPos: THREE.Vector3
+  ): void {
+    const eq = this.innerSpec.equilibrium;
+    this.eulerTmp.set(
+      eq.rotationRad[0] - dihedralOpen * 0.6,
+      eq.rotationRad[1] + dihedralOpen * 0.75,
+      eq.rotationRad[2] - inPlaneBreath * 0.85,
+      "XYZ"
+    );
+    outQuat.setFromEuler(this.eulerTmp);
+
+    const spread = radialBreath * 0.14;
+    outPos.set(
+      eq.position[0] + spread * 0.55 - this.solverNormalPush.x * 0.55,
+      eq.position[1] - spread * 0.42 - this.solverNormalPush.y * 0.55,
+      eq.position[2] + spread * 0.42 - this.solverNormalPush.z * 0.55
+    );
+  }
+
+  /**
+   * Advances the physics engine using fixed 120Hz substeps with exact unequal
+   * compound-capsule collision enforcement (40×36 segments).
    */
   public step(input: SculpturePhysicsStepInput): SculpturePhysicsOutput {
     const clampedDt = Math.min(0.05, Math.max(0.0005, input.dt));
@@ -548,7 +528,6 @@ export class InterlockedSculpturePhysics {
       steps++;
     }
 
-    // Ensure at least one evaluation even on ultra-high-refresh (>120Hz) monitors
     if (steps === 0) {
       this.stepSubstep(clampedDt, input);
       this.accumulator = 0;
@@ -557,8 +536,8 @@ export class InterlockedSculpturePhysics {
     return {
       groupQuaternion: this.currentGroupQuat,
       groupPosition: this.groupPosition,
-      ringA: { quaternion: this.quatA, position: this.posA },
-      ringB: { quaternion: this.quatB, position: this.posB },
+      ringA: { quaternion: this.quatOuter, position: this.posOuter },
+      ringB: { quaternion: this.quatInner, position: this.posInner },
       minSurfaceClearance: this.lastClearance,
       contactImpulseStrength: this.lastContactImpulse,
     };
@@ -573,14 +552,14 @@ export class InterlockedSculpturePhysics {
       state === "evolving" ||
       state === "replay-rewind";
 
-    // Smooth pointer parallax interpolation (fades smoothly to 0 when user grabs or during cinematics)
+    // Smooth pointer parallax interpolation (fades smoothly to 0 when grabbing or during cinematics)
     const desiredPtrX = state === "ambient" ? input.pointerX : 0;
     const desiredPtrY = state === "ambient" ? input.pointerY : 0;
     const ptrAlpha = 1 - Math.exp(-4.5 * dt);
     this.smoothPointerX += (desiredPtrX - this.smoothPointerX) * ptrAlpha;
     this.smoothPointerY += (desiredPtrY - this.smoothPointerY) * ptrAlpha;
 
-    // Smoothly blend ambient authority out while grabbing/evolving, and glide back like silk on return
+    // Smoothly blend ambient authority out while grabbing/evolving, and glide back cleanly
     const targetAmbientBlend = isUserHolding || isCinematic ? 0 : 1;
     const blendRate = isUserHolding
       ? 6.5
@@ -592,18 +571,18 @@ export class InterlockedSculpturePhysics {
     this.ambientBlend +=
       (targetAmbientBlend - this.ambientBlend) * (1 - Math.exp(-blendRate * dt));
 
-    // Handle released inertial coasting and critically-damped return toward equilibrium
+    // Handle released inertial coasting and critically-damped return toward resting CAD view
     if (state === "released" || state === "returning-to-ambient" || state === "ambient") {
       this.releaseElapsed += dt;
 
-      // Progressive soft resistance during inertial coasting near boundaries
       const yawProgress = Math.min(1, Math.abs(this.dragYaw) / MAX_DRAG_YAW);
       const pitchProgress = Math.min(1, Math.abs(this.dragPitch) / MAX_DRAG_PITCH);
 
       const yawNearWall =
         Math.sign(this.dragVelYaw) === Math.sign(this.dragYaw) && yawProgress > 0.72;
       const pitchNearWall =
-        Math.sign(this.dragVelPitch) === Math.sign(this.dragPitch) && pitchProgress > 0.72;
+        Math.sign(this.dragVelPitch) === Math.sign(this.dragPitch) &&
+        pitchProgress > 0.72;
 
       const yawDamp = yawNearWall ? 9.5 : 3.2;
       const pitchDamp = pitchNearWall ? 9.5 : 3.6;
@@ -622,14 +601,12 @@ export class InterlockedSculpturePhysics {
       this.dragVelYaw *= Math.exp(-yawDamp * dt);
       this.dragVelPitch *= Math.exp(-pitchDamp * dt);
 
-      // Critically damped gradual return (zero bounce/overshoot) after coasting settles
       if (this.releaseElapsed > 0.75) {
         const returnAlpha = 1 - Math.exp(-1.1 * dt);
         this.dragYaw *= 1 - returnAlpha;
         this.dragPitch *= 1 - returnAlpha;
       }
     } else if (isCinematic) {
-      // Smoothly neutralize user drag offset during cinematic sequences
       const clearAlpha = 1 - Math.exp(-4.2 * dt);
       this.dragYaw *= 1 - clearAlpha;
       this.dragPitch *= 1 - clearAlpha;
@@ -637,35 +614,37 @@ export class InterlockedSculpturePhysics {
       this.dragVelPitch = 0;
     }
 
-    // Compute target sculpture orientation (single coordinated quaternion)
+    // Restrained sculptural poise so the iconic Front CAD silhouette stays unmistakable at rest
+    // while breathing gently in 3D space (full 360° user drag still unlocks every angle!)
     const ambYaw =
-      (Math.sin(input.ambientPhase * input.orbitSpeed * 2.0) * input.yawAmplitude +
-        Math.sin(input.ambientPhase * input.orbitSpeed * 0.85) * 0.18) *
+      (Math.sin(input.ambientPhase * input.orbitSpeed * 1.65) *
+        Math.min(0.28, input.yawAmplitude * 0.45) +
+        Math.sin(input.ambientPhase * input.orbitSpeed * 0.72) * 0.08) *
       this.ambientBlend;
     const ambPitch =
-      (Math.cos(input.ambientPhase * input.orbitSpeed * 1.55) * input.pitchAmplitude +
-        Math.sin(input.ambientPhase * input.orbitSpeed * 0.65) * 0.06) *
+      (Math.cos(input.ambientPhase * input.orbitSpeed * 1.35) *
+        Math.min(0.14, input.pitchAmplitude * 0.55) +
+        Math.sin(input.ambientPhase * input.orbitSpeed * 0.58) * 0.035) *
       this.ambientBlend;
     const ambRoll =
-      Math.sin(input.ambientPhase * input.orbitSpeed * 1.05) *
-      0.08 *
+      Math.sin(input.ambientPhase * input.orbitSpeed * 0.92) *
+      0.035 *
       this.ambientBlend;
 
     const totalYaw =
       ambYaw +
-      this.smoothPointerX * 0.17 +
+      this.smoothPointerX * 0.16 +
       this.dragYaw +
       input.cinematicGroupYaw;
     const totalPitch =
       ambPitch -
-      this.smoothPointerY * 0.13 +
+      this.smoothPointerY * 0.12 +
       this.dragPitch +
       input.cinematicGroupPitch;
 
-    this.eulerTmp.set(totalPitch, totalYaw, ambRoll, "YXZ");
-    this.targetGroupQuat.setFromEuler(this.eulerTmp);
+    this.groupEulerTmp.set(totalPitch, totalYaw, ambRoll, "YXZ");
+    this.targetGroupQuat.setFromEuler(this.groupEulerTmp);
 
-    // Critically-damped quaternion SLERP (firm while dragging, silky smooth returning to resting poise)
     const slerpStiffness = isUserHolding
       ? 18.0
       : state === "returning-to-ambient"
@@ -687,73 +666,67 @@ export class InterlockedSculpturePhysics {
     this.groupPosition.y +=
       (targetY - this.groupPosition.y) * (1 - Math.exp(-6.0 * dt));
 
-    // --- Coupled Rigid-Body Ring A & Ring B Dynamics + Narrow-Phase Collision ---
-    const indPulse = input.ambientPhase * input.independentPulseSpeed * 2.2;
-    const desiredInPlaneA = Math.sin(indPulse) * 0.085 * this.ambientBlend;
-    const desiredInPlaneB = -Math.cos(indPulse * 0.92) * 0.085 * this.ambientBlend;
+    // --- Coupled Rigid-Body Outer (NHIC) & Inner (ZED) Dynamics + Narrow-Phase Collision ---
+    const indPulse = input.ambientPhase * input.independentPulseSpeed * 1.9;
+    const desiredInPlane = Math.sin(indPulse) * 0.035 * this.ambientBlend;
 
-    // Coupled dihedral opening during cinematics (always widens clearance across all 4 crossings)
-    const safeCinematicDihedral = Math.abs(input.cinematicRingTiltDelta) * 0.9 + input.cinematicRingSpreadZ * 0.35;
-    const desiredTiltA =
-      Math.sin(indPulse * 0.72) * 0.048 * this.ambientBlend +
-      safeCinematicDihedral;
-    const desiredTiltB =
-      -Math.sin(indPulse * 0.72) * 0.048 * this.ambientBlend -
+    // Dihedral opening increases solid clearance cleanly across both crossings
+    const safeCinematicDihedral =
+      Math.abs(input.cinematicRingTiltDelta) * 0.55 +
+      Math.max(0, input.cinematicRingSpreadZ) * 0.25;
+    const desiredDihedral =
+      Math.sin(indPulse * 0.72) * 0.035 * this.ambientBlend +
       safeCinematicDihedral;
 
-    // Critically damped angular spring (stiffness k = 36, damping c = 2*sqrt(36) = 12 -> zeta = 1.0, ZERO ringing)
+    // Critically damped angular spring (k = 36, c = 12 -> zeta = 1.0, ZERO ringing)
     const k = 36.0;
     const c = 12.0;
-
-    const accA = k * (desiredTiltA - this.relDeltaTiltA) - c * this.relVelTiltA;
-    const accB = k * (desiredTiltB - this.relDeltaTiltB) - c * this.relVelTiltB;
-    this.relVelTiltA += accA * dt;
-    this.relVelTiltB += accB * dt;
-    this.relDeltaTiltA = THREE.MathUtils.clamp(
-      this.relDeltaTiltA + this.relVelTiltA * dt,
-      -0.08,
-      0.42
-    );
-    this.relDeltaTiltB = THREE.MathUtils.clamp(
-      this.relDeltaTiltB + this.relVelTiltB * dt,
-      -0.42,
-      0.08
+    const accD = k * (desiredDihedral - this.relDihedral) - c * this.relDihedralVel;
+    this.relDihedralVel += accD * dt;
+    this.relDihedral = THREE.MathUtils.clamp(
+      this.relDihedral + this.relDihedralVel * dt,
+      -0.06,
+      0.34
     );
 
     // Smooth radial breathing restoring spring during Phase 3-4 physical expansion
-    const desiredRadial = input.cinematicRingSpreadZ;
-    const accR = 42.0 * (desiredRadial - this.relRadialExpand) - 13.0 * this.relRadialVel;
+    const desiredRadial = Math.max(0, input.cinematicRingSpreadZ);
+    const accR =
+      42.0 * (desiredRadial - this.relRadialExpand) - 13.0 * this.relRadialVel;
     this.relRadialVel += accR * dt;
     this.relRadialExpand = Math.max(0, this.relRadialExpand + this.relRadialVel * dt);
 
-    this.composeRingPose(
-      true,
-      desiredInPlaneA,
-      this.relDeltaTiltA,
+    // Gently decay any prior contact normal push back to exact CAD equilibrium
+    this.solverNormalPush.multiplyScalar(Math.exp(-8.0 * dt));
+
+    this.composeOuterPose(
+      desiredInPlane,
+      this.relDihedral,
       this.relRadialExpand,
-      this.quatA,
-      this.posA
+      this.quatOuter,
+      this.posOuter
     );
-    this.composeRingPose(
-      false,
-      desiredInPlaneB,
-      this.relDeltaTiltB,
+    this.composeInnerPose(
+      desiredInPlane,
+      this.relDihedral,
       this.relRadialExpand,
-      this.quatB,
-      this.posB
+      this.quatInner,
+      this.posInner
     );
 
-    // Narrow-phase solid hollow-ring collision detection & iterative dihedral projection
-    this.matA.compose(this.posA, this.quatA, this.unitScale);
-    this.matB.compose(this.posB, this.quatB, this.unitScale);
+    // Narrow-phase exact solid hollow-ring collision detection (40×36 unequal capsule chains)
+    this.matOuter.compose(this.posOuter, this.quatOuter, this.unitScale);
+    this.matInner.compose(this.posInner, this.quatInner, this.unitScale);
 
     let contact = evaluateHollowRingClearance(
-      this.localChain,
-      this.matA,
-      this.matB,
-      this.spec.collisionRadius,
-      this.scratchA,
-      this.scratchB
+      this.localChainOuter,
+      this.localChainInner,
+      this.matOuter,
+      this.matInner,
+      this.outerSpec.collisionRadius,
+      this.innerSpec.collisionRadius,
+      this.scratchOuter,
+      this.scratchInner
     );
     this.lastClearance = contact.minSurfaceClearance;
 
@@ -763,40 +736,41 @@ export class InterlockedSculpturePhysics {
       const penetration = safetyMargin - contact.minSurfaceClearance;
       this.lastContactImpulse = Math.min(1, penetration * 8);
 
-      // Open mutual dihedral angle between the two interlocked planes (increases separation at ALL 4 crossings!)
-      const dihedralPush = Math.max(0.025, penetration * 0.35);
-      this.relDeltaTiltA = Math.min(0.48, this.relDeltaTiltA + dihedralPush);
-      this.relDeltaTiltB = Math.max(-0.48, this.relDeltaTiltB - dihedralPush);
-      this.relVelTiltA = Math.max(0, this.relVelTiltA * 0.4);
-      this.relVelTiltB = Math.min(0, this.relVelTiltB * 0.4);
-
-      this.composeRingPose(
-        true,
-        desiredInPlaneA,
-        this.relDeltaTiltA,
-        this.relRadialExpand,
-        this.quatA,
-        this.posA
-      );
-      this.composeRingPose(
-        false,
-        desiredInPlaneB,
-        this.relDeltaTiltB,
-        this.relRadialExpand,
-        this.quatB,
-        this.posB
+      // Open mutual dihedral and apply minimal contact-normal separation if ever needed
+      this.relDihedral = Math.min(0.36, this.relDihedral + Math.max(0.02, penetration * 0.3));
+      this.relDihedralVel = Math.max(0, this.relDihedralVel * 0.4);
+      this.solverNormalPush.addScaledVector(
+        contact.normalInnerToOuter,
+        penetration * 0.65
       );
 
-      this.matA.compose(this.posA, this.quatA, this.unitScale);
-      this.matB.compose(this.posB, this.quatB, this.unitScale);
+      this.composeOuterPose(
+        desiredInPlane,
+        this.relDihedral,
+        this.relRadialExpand,
+        this.quatOuter,
+        this.posOuter
+      );
+      this.composeInnerPose(
+        desiredInPlane,
+        this.relDihedral,
+        this.relRadialExpand,
+        this.quatInner,
+        this.posInner
+      );
+
+      this.matOuter.compose(this.posOuter, this.quatOuter, this.unitScale);
+      this.matInner.compose(this.posInner, this.quatInner, this.unitScale);
 
       contact = evaluateHollowRingClearance(
-        this.localChain,
-        this.matA,
-        this.matB,
-        this.spec.collisionRadius,
-        this.scratchA,
-        this.scratchB
+        this.localChainOuter,
+        this.localChainInner,
+        this.matOuter,
+        this.matInner,
+        this.outerSpec.collisionRadius,
+        this.innerSpec.collisionRadius,
+        this.scratchOuter,
+        this.scratchInner
       );
       this.lastClearance = contact.minSurfaceClearance;
       solverIter++;

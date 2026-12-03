@@ -1,5 +1,213 @@
 "use client";
 
+import {
+  projectSculptureOrthographic,
+  type ProjectedOrthographicScene,
+} from "@/lib/sculpture-geometry";
+
+// Precompute exact deterministic orthographic CAD projections directly from the
+// unified 3D sculpture (`src/lib/sculpture-geometry.ts`) so Front, Side, Top,
+// and Motion diagrams match both the Hero 3D PBR sculpture and Blueprint 3D canvas 1:1.
+const ORTHO_SCALE_PX_PER_MM = 0.445; // 240 mm = 106.8 px, 200 mm = 89.0 px, 90 mm = 40.05 px
+const FRONT_PROJECTION = projectSculptureOrthographic(
+  "front",
+  98,
+  86,
+  ORTHO_SCALE_PX_PER_MM,
+  72
+);
+const SIDE_PROJECTION = projectSculptureOrthographic(
+  "side",
+  44,
+  86,
+  ORTHO_SCALE_PX_PER_MM,
+  72
+);
+const TOP_PROJECTION = projectSculptureOrthographic(
+  "top",
+  67,
+  86,
+  ORTHO_SCALE_PX_PER_MM,
+  72
+);
+const MOTION_PROJECTION = projectSculptureOrthographic(
+  "front",
+  90,
+  72,
+  0.39,
+  64
+);
+
+const r1 = (n: number) => Math.round(n * 10) / 10;
+
+interface BatchedRibbonRun {
+  ring: "nhic" | "zed";
+  avgWidth: number;
+  centerD: string;
+  outerD: string;
+  innerD: string;
+}
+
+/**
+ * Collapses consecutive depth-sorted segments of the same ring into compact
+ * continuous SVG path runs — preserving exact 3D Hopf over/under occlusion
+ * while keeping the rendered SVG DOM tiny, smooth, and zero-lag.
+ */
+function batchProjectedRuns(
+  projection: ProjectedOrthographicScene
+): BatchedRibbonRun[] {
+  const runs: BatchedRibbonRun[] = [];
+  let current: {
+    ring: "nhic" | "zed";
+    widthSum: number;
+    count: number;
+    centerParts: string[];
+    outerParts: string[];
+    innerParts: string[];
+    lastCx: number;
+    lastCy: number;
+    lastOx: number;
+    lastOy: number;
+    lastIx: number;
+    lastIy: number;
+  } | null = null;
+
+  const flush = () => {
+    if (!current) return;
+    runs.push({
+      ring: current.ring,
+      avgWidth: r1(current.widthSum / Math.max(1, current.count)),
+      centerD: current.centerParts.join(" "),
+      outerD: current.outerParts.join(" "),
+      innerD: current.innerParts.join(" "),
+    });
+    current = null;
+  };
+
+  for (const seg of projection.segments) {
+    const hw = seg.apparentWidth * 0.5;
+    const cx1 = r1(seg.x1);
+    const cy1 = r1(seg.y1);
+    const cx2 = r1(seg.x2);
+    const cy2 = r1(seg.y2);
+    const ox1 = r1(seg.x1 + seg.nx * hw);
+    const oy1 = r1(seg.y1 + seg.ny * hw);
+    const ox2 = r1(seg.x2 + seg.nx * hw);
+    const oy2 = r1(seg.y2 + seg.ny * hw);
+    const ix1 = r1(seg.x1 - seg.nx * hw);
+    const iy1 = r1(seg.y1 - seg.ny * hw);
+    const ix2 = r1(seg.x2 - seg.nx * hw);
+    const iy2 = r1(seg.y2 - seg.ny * hw);
+
+    if (!current || current.ring !== seg.ring) {
+      flush();
+      current = {
+        ring: seg.ring,
+        widthSum: seg.apparentWidth,
+        count: 1,
+        centerParts: [`M${cx1} ${cy1}L${cx2} ${cy2}`],
+        outerParts: [`M${ox1} ${oy1}L${ox2} ${oy2}`],
+        innerParts: [`M${ix1} ${iy1}L${ix2} ${iy2}`],
+        lastCx: cx2,
+        lastCy: cy2,
+        lastOx: ox2,
+        lastOy: oy2,
+        lastIx: ix2,
+        lastIy: iy2,
+      };
+    } else {
+      current.widthSum += seg.apparentWidth;
+      current.count += 1;
+      const contC =
+        Math.abs(cx1 - current.lastCx) <= 0.2 &&
+        Math.abs(cy1 - current.lastCy) <= 0.2;
+      const contO =
+        Math.abs(ox1 - current.lastOx) <= 0.4 &&
+        Math.abs(oy1 - current.lastOy) <= 0.4;
+      const contI =
+        Math.abs(ix1 - current.lastIx) <= 0.4 &&
+        Math.abs(iy1 - current.lastIy) <= 0.4;
+
+      current.centerParts.push(contC ? `L${cx2} ${cy2}` : `M${cx1} ${cy1}L${cx2} ${cy2}`);
+      current.outerParts.push(contO ? `L${ox2} ${oy2}` : `M${ox1} ${oy1}L${ox2} ${oy2}`);
+      current.innerParts.push(contI ? `L${ix2} ${iy2}` : `M${ix1} ${iy1}L${ix2} ${iy2}`);
+      current.lastCx = cx2;
+      current.lastCy = cy2;
+      current.lastOx = ox2;
+      current.lastOy = oy2;
+      current.lastIx = ix2;
+      current.lastIy = iy2;
+    }
+  }
+  flush();
+  return runs;
+}
+
+const FRONT_RUNS = batchProjectedRuns(FRONT_PROJECTION);
+const SIDE_RUNS = batchProjectedRuns(SIDE_PROJECTION);
+const TOP_RUNS = batchProjectedRuns(TOP_PROJECTION);
+const MOTION_RUNS = batchProjectedRuns(MOTION_PROJECTION);
+
+/**
+ * Renders depth-sorted 3D orthographic ring path runs as a luminous CAD wireframe
+ * with accurate over/under Hopf-interlock occlusion and dual silhouette rim lines.
+ */
+function ProjectedWireframeGroup({
+  runs,
+  filterId,
+}: {
+  runs: BatchedRibbonRun[];
+  filterId: string;
+}) {
+  return (
+    <g filter={`url(#${filterId})`}>
+      {runs.map((run, idx) => {
+        const isInner = run.ring === "zed";
+        return (
+          <g key={idx}>
+            <path
+              d={run.centerD}
+              fill="none"
+              stroke="#051635"
+              strokeWidth={Math.max(1.2, r1(run.avgWidth * 0.86))}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeOpacity="0.62"
+            />
+            <path
+              d={run.centerD}
+              fill="none"
+              stroke={isInner ? "#88C8FF" : "#6FB6FF"}
+              strokeWidth={run.avgWidth}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeOpacity={isInner ? "0.28" : "0.24"}
+            />
+            <path
+              d={run.outerD}
+              fill="none"
+              stroke={isInner ? "#F0F8FF" : "#DFF0FF"}
+              strokeWidth={isInner ? "0.95" : "1.08"}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeOpacity="0.92"
+            />
+            <path
+              d={run.innerD}
+              fill="none"
+              stroke="#8DC6FF"
+              strokeWidth={isInner ? "0.72" : "0.8"}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeOpacity="0.78"
+            />
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
 interface MiniRingBlueprintIconProps {
   variant: "outer" | "inner";
   isActive?: boolean;
@@ -16,7 +224,7 @@ export function MiniRingBlueprintIcon({
   const isOuter = variant === "outer";
   const rx = isOuter ? 22 : 17;
   const ry = isOuter ? 14 : 11;
-  const bandStroke = isOuter ? 4.8 : 3.6;
+  const bandStroke = isOuter ? 4.8 : 3.2;
 
   return (
     <svg
@@ -52,7 +260,6 @@ export function MiniRingBlueprintIcon({
       </defs>
 
       <g transform="rotate(-44 32 32)">
-        {/* Soft luminous aura */}
         <ellipse
           cx="32"
           cy="32"
@@ -64,7 +271,6 @@ export function MiniRingBlueprintIcon({
           strokeOpacity={isActive ? 0.36 : 0.2}
           filter={`url(#bpMiniGlow-${variant})`}
         />
-        {/* Translucent machined section body */}
         <ellipse
           cx="32"
           cy="32"
@@ -75,7 +281,6 @@ export function MiniRingBlueprintIcon({
           strokeWidth={bandStroke}
           strokeOpacity={isActive ? 0.45 : 0.28}
         />
-        {/* Crisp outer & inner CAD contour lines */}
         <ellipse
           cx="32"
           cy="32"
@@ -103,9 +308,29 @@ export function MiniRingBlueprintIcon({
 
 /**
  * Orthographic Projections Module (Front View, Side View, Top View)
- * complete with CAD dimension arrows, extension lines, centerlines, and glowing wireframes.
+ * mathematically projected from the exact 3D shared CAD model with true-scale
+ * extension lines locked to the projected tangents (Ø 240 mm × 200 mm × 90 mm).
  */
 export function OrthographicViewsDiagram() {
+  const f = {
+    minX: r1(FRONT_PROJECTION.bounds.minX),
+    maxX: r1(FRONT_PROJECTION.bounds.maxX),
+    minY: r1(FRONT_PROJECTION.bounds.minY),
+    maxY: r1(FRONT_PROJECTION.bounds.maxY),
+  };
+  const s = {
+    minX: r1(SIDE_PROJECTION.bounds.minX),
+    maxX: r1(SIDE_PROJECTION.bounds.maxX),
+    minY: r1(SIDE_PROJECTION.bounds.minY),
+    maxY: r1(SIDE_PROJECTION.bounds.maxY),
+  };
+  const t = {
+    minX: r1(TOP_PROJECTION.bounds.minX),
+    maxX: r1(TOP_PROJECTION.bounds.maxX),
+    minY: r1(TOP_PROJECTION.bounds.minY),
+    maxY: r1(TOP_PROJECTION.bounds.maxY),
+  };
+
   return (
     <div className="w-full">
       <svg
@@ -116,17 +341,12 @@ export function OrthographicViewsDiagram() {
       >
         <defs>
           <filter id="bpOrthoGlow" x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation="2.4" result="blur" />
+            <feGaussianBlur stdDeviation="2.0" result="blur" />
             <feMerge>
               <feMergeNode in="blur" />
               <feMergeNode in="SourceGraphic" />
             </feMerge>
           </filter>
-          <linearGradient id="bpOrthoStroke" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#EFF8FF" />
-            <stop offset="48%" stopColor="#85C2FF" />
-            <stop offset="100%" stopColor="#CFE8FF" />
-          </linearGradient>
           <marker
             id="bpArrowStart"
             viewBox="0 0 8 8"
@@ -153,13 +373,13 @@ export function OrthographicViewsDiagram() {
 
         {/* ================= 1. FRONT VIEW (Ø 240 mm × 200 mm) ================= */}
         <g transform="translate(0, 0)">
-          {/* Horizontal dimension Ø 240 mm */}
-          <line x1="42" y1="22" x2="42" y2="52" stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
-          <line x1="154" y1="22" x2="154" y2="52" stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+          {/* Horizontal dimension Ø 240 mm locked to exact projected X tangents */}
+          <line x1={f.minX} y1="22" x2={f.minX} y2={f.minY + 10} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+          <line x1={f.maxX} y1="22" x2={f.maxX} y2={f.minY + 10} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
           <line
-            x1="44"
+            x1={f.minX + 2}
             y1="26"
-            x2="152"
+            x2={f.maxX - 2}
             y2="26"
             stroke="#9BC8F5"
             strokeWidth="0.75"
@@ -167,7 +387,7 @@ export function OrthographicViewsDiagram() {
             markerEnd="url(#bpArrowEnd)"
           />
           <text
-            x="98"
+            x={(f.minX + f.maxX) * 0.5}
             y="18"
             textAnchor="middle"
             fill="#C7E2FC"
@@ -178,14 +398,14 @@ export function OrthographicViewsDiagram() {
             Ø 240 mm
           </text>
 
-          {/* Vertical dimension 200 mm */}
-          <line x1="18" y1="44" x2="44" y2="44" stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
-          <line x1="18" y1="128" x2="44" y2="128" stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+          {/* Vertical dimension 200 mm locked to exact projected Y tangents */}
+          <line x1="18" y1={f.minY} x2={f.minX + 6} y2={f.minY} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+          <line x1="18" y1={f.maxY} x2={f.minX + 6} y2={f.maxY} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
           <line
             x1="22"
-            y1="46"
+            y1={f.minY + 2}
             x2="22"
-            y2="126"
+            y2={f.maxY - 2}
             stroke="#9BC8F5"
             strokeWidth="0.75"
             markerStart="url(#bpArrowStart)"
@@ -193,89 +413,22 @@ export function OrthographicViewsDiagram() {
           />
           <text
             x="13"
-            y="86"
+            y={(f.minY + f.maxY) * 0.5}
             textAnchor="middle"
             fill="#C7E2FC"
             fontSize="8.2"
             letterSpacing="0.06em"
             fontWeight="300"
-            transform="rotate(-90 13 86)"
+            transform={`rotate(-90 13 ${(f.minY + f.maxY) * 0.5})`}
           >
             200 mm
           </text>
 
           {/* Dashed center crosshairs */}
           <line x1="36" y1="86" x2="160" y2="86" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
-          <line x1="98" y1="38" x2="98" y2="134" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
+          <line x1="98" y1="36" x2="98" y2="136" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
 
-          {/* Outer Ring (NHIC) Front Elevation */}
-          <g filter="url(#bpOrthoGlow)">
-            <ellipse
-              cx="96"
-              cy="86"
-              rx="51"
-              ry="42"
-              transform="rotate(-12 96 86)"
-              fill="none"
-              stroke="#6EB5FF"
-              strokeWidth="8.5"
-              strokeOpacity="0.22"
-            />
-            <ellipse
-              cx="96"
-              cy="86"
-              rx="55"
-              ry="46"
-              transform="rotate(-12 96 86)"
-              fill="none"
-              stroke="url(#bpOrthoStroke)"
-              strokeWidth="1.2"
-            />
-            <ellipse
-              cx="96"
-              cy="86"
-              rx="47"
-              ry="38"
-              transform="rotate(-12 96 86)"
-              fill="none"
-              stroke="#8DC6FF"
-              strokeWidth="0.85"
-              strokeOpacity="0.78"
-            />
-            {/* Inner Ring (ZED) Interlocked Front Elevation */}
-            <ellipse
-              cx="106"
-              cy="91"
-              rx="38"
-              ry="24"
-              transform="rotate(36 106 91)"
-              fill="none"
-              stroke="#7EC0FF"
-              strokeWidth="6.5"
-              strokeOpacity="0.24"
-            />
-            <ellipse
-              cx="106"
-              cy="91"
-              rx="41"
-              ry="27"
-              transform="rotate(36 106 91)"
-              fill="none"
-              stroke="#EAF5FF"
-              strokeWidth="1.1"
-            />
-            <ellipse
-              cx="106"
-              cy="91"
-              rx="35"
-              ry="21"
-              transform="rotate(36 106 91)"
-              fill="none"
-              stroke="#8DC6FF"
-              strokeWidth="0.8"
-              strokeOpacity="0.75"
-            />
-          </g>
+          <ProjectedWireframeGroup runs={FRONT_RUNS} filterId="bpOrthoGlow" />
 
           <text
             x="98"
@@ -292,12 +445,12 @@ export function OrthographicViewsDiagram() {
 
         {/* ================= 2. SIDE VIEW (90 mm) ================= */}
         <g transform="translate(184, 0)">
-          <line x1="20" y1="22" x2="20" y2="48" stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
-          <line x1="68" y1="22" x2="68" y2="48" stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+          <line x1={s.minX} y1="22" x2={s.minX} y2={s.minY + 12} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+          <line x1={s.maxX} y1="22" x2={s.maxX} y2={s.minY + 12} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
           <line
-            x1="22"
+            x1={s.minX + 2}
             y1="26"
-            x2="66"
+            x2={s.maxX - 2}
             y2="26"
             stroke="#9BC8F5"
             strokeWidth="0.75"
@@ -305,7 +458,7 @@ export function OrthographicViewsDiagram() {
             markerEnd="url(#bpArrowEnd)"
           />
           <text
-            x="44"
+            x={(s.minX + s.maxX) * 0.5}
             y="18"
             textAnchor="middle"
             fill="#C7E2FC"
@@ -317,76 +470,9 @@ export function OrthographicViewsDiagram() {
           </text>
 
           <line x1="12" y1="86" x2="76" y2="86" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
-          <line x1="44" y1="38" x2="44" y2="134" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
+          <line x1="44" y1="36" x2="44" y2="136" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
 
-          <g filter="url(#bpOrthoGlow)">
-            {/* Outer Ring Side Profile */}
-            <ellipse
-              cx="38"
-              cy="86"
-              rx="14"
-              ry="44"
-              transform="rotate(-5 38 86)"
-              fill="none"
-              stroke="#6EB5FF"
-              strokeWidth="7.5"
-              strokeOpacity="0.22"
-            />
-            <ellipse
-              cx="38"
-              cy="86"
-              rx="17.5"
-              ry="47.5"
-              transform="rotate(-5 38 86)"
-              fill="none"
-              stroke="url(#bpOrthoStroke)"
-              strokeWidth="1.2"
-            />
-            <ellipse
-              cx="38"
-              cy="86"
-              rx="10.5"
-              ry="40.5"
-              transform="rotate(-5 38 86)"
-              fill="none"
-              stroke="#8DC6FF"
-              strokeWidth="0.8"
-              strokeOpacity="0.76"
-            />
-            {/* Inner Ring Side Profile */}
-            <ellipse
-              cx="53"
-              cy="88"
-              rx="11"
-              ry="31"
-              transform="rotate(8 53 88)"
-              fill="none"
-              stroke="#7EC0FF"
-              strokeWidth="5.5"
-              strokeOpacity="0.24"
-            />
-            <ellipse
-              cx="53"
-              cy="88"
-              rx="13.5"
-              ry="33.5"
-              transform="rotate(8 53 88)"
-              fill="none"
-              stroke="#E6F4FF"
-              strokeWidth="1.05"
-            />
-            <ellipse
-              cx="53"
-              cy="88"
-              rx="8.5"
-              ry="28.5"
-              transform="rotate(8 53 88)"
-              fill="none"
-              stroke="#8DC6FF"
-              strokeWidth="0.75"
-              strokeOpacity="0.72"
-            />
-          </g>
+          <ProjectedWireframeGroup runs={SIDE_RUNS} filterId="bpOrthoGlow" />
 
           <text
             x="44"
@@ -403,12 +489,12 @@ export function OrthographicViewsDiagram() {
 
         {/* ================= 3. TOP VIEW (Ø 240 mm) ================= */}
         <g transform="translate(294, 0)">
-          <line x1="12" y1="22" x2="12" y2="62" stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
-          <line x1="122" y1="22" x2="122" y2="62" stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+          <line x1={t.minX} y1="22" x2={t.minX} y2={t.minY + 8} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+          <line x1={t.maxX} y1="22" x2={t.maxX} y2={t.minY + 8} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
           <line
-            x1="14"
+            x1={t.minX + 2}
             y1="26"
-            x2="120"
+            x2={t.maxX - 2}
             y2="26"
             stroke="#9BC8F5"
             strokeWidth="0.75"
@@ -416,7 +502,7 @@ export function OrthographicViewsDiagram() {
             markerEnd="url(#bpArrowEnd)"
           />
           <text
-            x="67"
+            x={(t.minX + t.maxX) * 0.5}
             y="18"
             textAnchor="middle"
             fill="#C7E2FC"
@@ -428,76 +514,9 @@ export function OrthographicViewsDiagram() {
           </text>
 
           <line x1="4" y1="86" x2="130" y2="86" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
-          <line x1="67" y1="48" x2="67" y2="124" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
+          <line x1="67" y1="54" x2="67" y2="118" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
 
-          <g filter="url(#bpOrthoGlow)">
-            {/* Outer Ring Top Plan */}
-            <ellipse
-              cx="65"
-              cy="84"
-              rx="50"
-              ry="28"
-              transform="rotate(-7 65 84)"
-              fill="none"
-              stroke="#6EB5FF"
-              strokeWidth="7.5"
-              strokeOpacity="0.22"
-            />
-            <ellipse
-              cx="65"
-              cy="84"
-              rx="53.5"
-              ry="31.5"
-              transform="rotate(-7 65 84)"
-              fill="none"
-              stroke="url(#bpOrthoStroke)"
-              strokeWidth="1.2"
-            />
-            <ellipse
-              cx="65"
-              cy="84"
-              rx="46.5"
-              ry="24.5"
-              transform="rotate(-7 65 84)"
-              fill="none"
-              stroke="#8DC6FF"
-              strokeWidth="0.8"
-              strokeOpacity="0.76"
-            />
-            {/* Inner Ring Top Plan */}
-            <ellipse
-              cx="74"
-              cy="91"
-              rx="38"
-              ry="19"
-              transform="rotate(14 74 91)"
-              fill="none"
-              stroke="#7EC0FF"
-              strokeWidth="5.5"
-              strokeOpacity="0.24"
-            />
-            <ellipse
-              cx="74"
-              cy="91"
-              rx="40.5"
-              ry="21.5"
-              transform="rotate(14 74 91)"
-              fill="none"
-              stroke="#EAF5FF"
-              strokeWidth="1.05"
-            />
-            <ellipse
-              cx="74"
-              cy="91"
-              rx="35.5"
-              ry="16.5"
-              transform="rotate(14 74 91)"
-              fill="none"
-              stroke="#8DC6FF"
-              strokeWidth="0.75"
-              strokeOpacity="0.74"
-            />
-          </g>
+          <ProjectedWireframeGroup runs={TOP_RUNS} filterId="bpOrthoGlow" />
 
           <text
             x="67"
@@ -517,7 +536,8 @@ export function OrthographicViewsDiagram() {
 }
 
 /**
- * Motion Diagram Module illustrating continuous interlocking orbital flow.
+ * Motion Diagram Module illustrating continuous interlocking orbital flow
+ * using the exact projected 3D CAD geometry.
  */
 export function MotionFlowDiagram() {
   return (
@@ -530,7 +550,7 @@ export function MotionFlowDiagram() {
       >
         <defs>
           <filter id="bpMotionGlow" x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation="2.5" result="blur" />
+            <feGaussianBlur stdDeviation="2.1" result="blur" />
             <feMerge>
               <feMergeNode in="blur" />
               <feMergeNode in="SourceGraphic" />
@@ -579,74 +599,8 @@ export function MotionFlowDiagram() {
           />
         </g>
 
-        {/* Interlocked Wireframe Sculpture */}
-        <g filter="url(#bpMotionGlow)">
-          <ellipse
-            cx="87"
-            cy="72"
-            rx="44"
-            ry="37"
-            transform="rotate(-14 87 72)"
-            fill="none"
-            stroke="#6FB6FF"
-            strokeWidth="8"
-            strokeOpacity="0.24"
-          />
-          <ellipse
-            cx="87"
-            cy="72"
-            rx="47.5"
-            ry="40.5"
-            transform="rotate(-14 87 72)"
-            fill="none"
-            stroke="#E6F4FF"
-            strokeWidth="1.2"
-          />
-          <ellipse
-            cx="87"
-            cy="72"
-            rx="40.5"
-            ry="33.5"
-            transform="rotate(-14 87 72)"
-            fill="none"
-            stroke="#8BC5FF"
-            strokeWidth="0.85"
-            strokeOpacity="0.78"
-          />
-
-          <ellipse
-            cx="97"
-            cy="76"
-            rx="32"
-            ry="20"
-            transform="rotate(38 97 76)"
-            fill="none"
-            stroke="#7EC0FF"
-            strokeWidth="6"
-            strokeOpacity="0.26"
-          />
-          <ellipse
-            cx="97"
-            cy="76"
-            rx="34.5"
-            ry="22.5"
-            transform="rotate(38 97 76)"
-            fill="none"
-            stroke="#F0F8FF"
-            strokeWidth="1.1"
-          />
-          <ellipse
-            cx="97"
-            cy="76"
-            rx="29.5"
-            ry="17.5"
-            transform="rotate(38 97 76)"
-            fill="none"
-            stroke="#8BC5FF"
-            strokeWidth="0.8"
-            strokeOpacity="0.75"
-          />
-        </g>
+        {/* Exact Projected Interlocked CAD Sculpture */}
+        <ProjectedWireframeGroup runs={MOTION_RUNS} filterId="bpMotionGlow" />
       </svg>
 
       <div className="mt-1.5 text-center">
@@ -700,7 +654,6 @@ export function CrossSectionDetailDiagram() {
 
         {/* ================= UPPER SECTION: OUTER RING (t = 8 mm) ================= */}
         <g filter="url(#bpSectionGlow)">
-          {/* Curved sweeping top & side surface */}
           <path
             d="M 14 26 Q 78 14 134 29 L 116 47 Q 68 35 14 44 Z"
             fill="url(#bpBodyFade)"
@@ -715,7 +668,6 @@ export function CrossSectionDetailDiagram() {
             strokeWidth="0.9"
             strokeOpacity="0.7"
           />
-          {/* Subtle CAD longitudinal surface guides */}
           <path
             d="M 24 34 Q 76 24 125 38"
             fill="none"
@@ -730,7 +682,6 @@ export function CrossSectionDetailDiagram() {
             strokeWidth="0.55"
             strokeOpacity="0.38"
           />
-          {/* Hatched cut face (Section A-A, t = 8 mm) */}
           <path
             d="M 116 47 L 134 29 Q 138 30 138 35 L 138 54 Q 138 59 134 61 L 116 74 Z"
             fill="url(#bpCadHatch)"
@@ -739,7 +690,6 @@ export function CrossSectionDetailDiagram() {
           />
         </g>
 
-        {/* Dimension callout t = 8 mm */}
         <line x1="142" y1="30" x2="154" y2="30" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
         <line x1="142" y1="60" x2="154" y2="60" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
         <line x1="148" y1="31" x2="148" y2="59" stroke="#B6DAFF" strokeWidth="0.85" />
@@ -772,7 +722,6 @@ export function CrossSectionDetailDiagram() {
             strokeWidth="0.85"
             strokeOpacity="0.65"
           />
-          {/* Hatched cut face (Section A-A, t = 5 mm) */}
           <path
             d="M 116 105 L 128 94 Q 131 95 131 99 L 131 111 Q 131 114 128 116 L 116 122 Z"
             fill="url(#bpCadHatch)"
@@ -781,7 +730,6 @@ export function CrossSectionDetailDiagram() {
           />
         </g>
 
-        {/* Dimension callout t = 5 mm */}
         <line x1="136" y1="95" x2="154" y2="95" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
         <line x1="136" y1="115" x2="154" y2="115" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
         <line x1="148" y1="96" x2="148" y2="114" stroke="#B6DAFF" strokeWidth="0.85" />
@@ -799,7 +747,7 @@ export function CrossSectionDetailDiagram() {
         </text>
       </svg>
 
-      <p className="mt-1.5 text-[9.5px] font-normal uppercase tracking-[0.2em] text-[#A2C5E8] text-center">
+      <p className="mt-1.5 text-[9px] font-normal uppercase tracking-[0.22em] text-[#9DC3E8]">
         Ring Profile (Section A-A)
       </p>
     </div>
@@ -807,32 +755,32 @@ export function CrossSectionDetailDiagram() {
 }
 
 /**
- * Minimal dual-ring CAD title-block monogram in the bottom-right footer corner.
+ * Crisp footer emblem mirroring the double-intertwined rings insignia from the blueprint footer.
  */
 export function BlueprintEmblemMark() {
   return (
     <svg
-      viewBox="0 0 44 24"
-      className="w-9 h-5 shrink-0"
+      viewBox="0 0 42 24"
+      className="w-9 h-5 shrink-0 text-[#B4D8FF]"
       aria-hidden="true"
     >
       <circle
         cx="16"
         cy="12"
-        r="8.5"
+        r="8.2"
         fill="none"
-        stroke="#B8DCFF"
-        strokeWidth="1.05"
-        strokeOpacity="0.82"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeOpacity="0.85"
       />
       <circle
-        cx="28"
+        cx="26"
         cy="12"
-        r="8.5"
+        r="6.2"
         fill="none"
-        stroke="#8AC2FA"
-        strokeWidth="1.05"
-        strokeOpacity="0.72"
+        stroke="currentColor"
+        strokeWidth="1.0"
+        strokeOpacity="0.85"
       />
     </svg>
   );

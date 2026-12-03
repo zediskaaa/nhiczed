@@ -283,7 +283,7 @@ export function SculptureBlueprintSection() {
                   strokeOpacity="0.42"
                 />
 
-                {/* Leader Line -> Outer Ring (NHIC) */}
+                {/* Leader Line -> Outer Ring (NHIC) [projected directly onto 3D outer band] */}
                 <g
                   style={{
                     opacity: focusedRing === "zed" ? 0.36 : 1,
@@ -291,22 +291,22 @@ export function SculptureBlueprintSection() {
                   }}
                 >
                   <polyline
-                    points="128,74 146,74 196,126"
+                    points="124,72 146,72 184.2,118.8"
                     fill="none"
                     stroke="#D6ECFF"
                     strokeWidth={focusedRing === "nhic" ? "1.35" : "0.95"}
                     strokeOpacity={focusedRing === "nhic" ? "0.98" : "0.82"}
                   />
                   <circle
-                    cx="196"
-                    cy="126"
+                    cx="184.2"
+                    cy="118.8"
                     r={focusedRing === "nhic" ? "4" : "3"}
                     fill="#F2F9FF"
                     filter="url(#bpDotGlow)"
                   />
                 </g>
 
-                {/* Leader Line -> Inner Ring (ZED) */}
+                {/* Leader Line -> Inner Ring (ZED) [projected directly onto 3D inner band] */}
                 <g
                   style={{
                     opacity: focusedRing === "nhic" ? 0.36 : 1,
@@ -314,15 +314,15 @@ export function SculptureBlueprintSection() {
                   }}
                 >
                   <polyline
-                    points="476,198 448,198 394,254"
+                    points="478,196 446,196 406.9,240.7"
                     fill="none"
                     stroke="#D6ECFF"
                     strokeWidth={focusedRing === "zed" ? "1.35" : "0.95"}
                     strokeOpacity={focusedRing === "zed" ? "0.98" : "0.82"}
                   />
                   <circle
-                    cx="394"
-                    cy="254"
+                    cx="406.9"
+                    cy="240.7"
                     r={focusedRing === "zed" ? "4" : "3"}
                     fill="#F2F9FF"
                     filter="url(#bpDotGlow)"
