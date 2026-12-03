@@ -83,8 +83,22 @@ export function MilestoneExperience() {
   const [isReplaySequenceRunning, setIsReplaySequenceRunning] = useState(false);
   const [isGuessOverlayOpen, setIsGuessOverlayOpen] = useState(false);
   const [guessStorageVersion, setGuessStorageVersion] = useState(0);
+  const [hasEntranceHudRevealed, setHasEntranceHudRevealed] = useState(false);
   const [isDevStudioOpen, setIsDevStudioOpen] = useState(false);
   const [isAudioMuted, setIsAudioMuted] = useState(false);
+
+  // Safety fallback so HUD always reveals even if WebGL is disabled/unavailable
+  useEffect(() => {
+    if (!isHydrated || hasEntranceHudRevealed) return;
+    const fallbackTimer = setTimeout(() => {
+      setHasEntranceHudRevealed(true);
+    }, 3400);
+    return () => clearTimeout(fallbackTimer);
+  }, [isHydrated, hasEntranceHudRevealed]);
+
+  const handleEntranceHudReady = useCallback(() => {
+    setHasEntranceHudRevealed(true);
+  }, []);
 
   useEffect(() => {
     setIsAudioMuted(cinematicAudio.isMuted());
@@ -575,21 +589,29 @@ export function MilestoneExperience() {
   ]);
 
   // Complete Cinematic HUD Isolation:
-  // Completely hides the countdown, heading, units, wordmark, and Celebrate button during
-  // Guess the Color, ALL evolutions, AND while the Celebration Modal is open (zero ghost text!).
+  // Keeps the main interface cleanly concealed during the initial 3s sculpture entrance opening
+  // (revealing once in Phase 4 at ~2.16s, NEVER replaying on modal close), as well as during
+  // Guess the Color, ALL evolutions, and while the Celebration Modal is open.
   const isCinematicHudHidden =
-    isGuessOverlayOpen || isEvolutionActive || isModalOpen;
-  const [isHudVisibilityRemoved, setIsHudVisibilityRemoved] = useState(false);
+    !hasEntranceHudRevealed ||
+    isGuessOverlayOpen ||
+    isEvolutionActive ||
+    isModalOpen;
+  const [isHudVisibilityRemoved, setIsHudVisibilityRemoved] = useState(true);
 
   useEffect(() => {
     if (isCinematicHudHidden) {
+      if (!hasEntranceHudRevealed) {
+        setIsHudVisibilityRemoved(true);
+        return;
+      }
       const hideTimer = setTimeout(() => {
         setIsHudVisibilityRemoved(true);
       }, 480);
       return () => clearTimeout(hideTimer);
     }
     setIsHudVisibilityRemoved(false);
-  }, [isCinematicHudHidden]);
+  }, [isCinematicHudHidden, hasEntranceHudRevealed]);
 
   const isCelebration = snapshot.mode === "celebration";
   const modalMilestone = lockedModalMilestone ?? snapshot.milestone;
@@ -603,18 +625,21 @@ export function MilestoneExperience() {
       data-milestone={snapshot.milestone.kind}
       className="scene-backdrop relative min-h-dvh w-full flex flex-col overflow-hidden select-none"
     >
-      {/* Interactive Full-Viewport 3D Kinetic Sculpture with Rigid-Body Physics */}
-      <IntertwinedRingsScene
-        mode={snapshot.mode}
-        activeEdition={displayedEdition}
-        sequenceCommand={sequenceCommand}
-        isCelebratingModalOpen={isModalOpen || isGuessOverlayOpen}
-        onRevealReady={handleRevealReady}
-        onSequenceComplete={handleSequenceComplete}
-      />
+      {/* Interactive Full-Viewport 3D Kinetic Sculpture (mounts post-hydration so Frame 0 opens on exact authoritative edition) */}
+      {isHydrated ? (
+        <IntertwinedRingsScene
+          mode={snapshot.mode}
+          activeEdition={displayedEdition}
+          sequenceCommand={sequenceCommand}
+          isCelebratingModalOpen={isModalOpen || isGuessOverlayOpen}
+          onEntranceHudReady={handleEntranceHudReady}
+          onRevealReady={handleRevealReady}
+          onSequenceComplete={handleSequenceComplete}
+        />
+      ) : null}
 
       {/* Minimalist Upper-Left Wordmark (dissolves in cinematic state) & Discreet Upper-Right Mute Control */}
-      <header className="pointer-events-none relative z-10 w-full px-7 pt-6 sm:px-12 sm:pt-9 flex items-center justify-between animate-scene-entrance">
+      <header className="pointer-events-none relative z-10 w-full px-7 pt-6 sm:px-12 sm:pt-9 flex items-center justify-between">
         <h1
           ref={wordmarkRef}
           tabIndex={-1}
@@ -638,7 +663,12 @@ export function MilestoneExperience() {
           onClick={handleToggleMute}
           aria-pressed={isAudioMuted}
           aria-label={isAudioMuted ? "Unmute sound" : "Mute sound"}
-          className="pointer-events-auto inline-flex items-center justify-center min-w-[44px] min-h-[44px] -mr-2.5 rounded-full text-[var(--text-muted)]/60 hover:text-[var(--text-primary)] transition-colors duration-300 cursor-pointer"
+          className={`${
+            hasEntranceHudRevealed ? "pointer-events-auto" : "pointer-events-none"
+          } inline-flex items-center justify-center min-w-[44px] min-h-[44px] -mr-2.5 rounded-full text-[var(--text-muted)]/60 hover:text-[var(--text-primary)] transition-all duration-500 cursor-pointer`}
+          style={{
+            opacity: hasEntranceHudRevealed ? 1 : 0,
+          }}
         >
           {isAudioMuted ? (
             <SpeakerSlash size={16} weight="light" aria-hidden="true" />
@@ -674,14 +704,14 @@ export function MilestoneExperience() {
             } mt-9 sm:mt-12 will-change-[opacity,transform,filter]`}
             style={{
               transitionProperty: "opacity, transform, filter",
-              transitionDuration: isCinematicHudHidden ? "360ms" : "600ms",
-              transitionDelay: isCinematicHudHidden ? "130ms" : "240ms",
+              transitionDuration: isCinematicHudHidden ? "360ms" : "700ms",
+              transitionDelay: isCinematicHudHidden ? "130ms" : "430ms",
               transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
               opacity: isCinematicHudHidden ? 0 : 1,
               transform: isCinematicHudHidden
-                ? "translateY(10px) scale(0.96)"
+                ? "translateY(12px) scale(0.96)"
                 : "translateY(0px) scale(1)",
-              filter: isCinematicHudHidden ? "blur(8px)" : "blur(0px)",
+              filter: isCinematicHudHidden ? "blur(7px)" : "blur(0px)",
             }}
           >
             <CelebrateCrownButton

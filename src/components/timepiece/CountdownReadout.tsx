@@ -77,35 +77,35 @@ export function CountdownReadout({
         aria-hidden="true"
       />
 
-      {/* Staggered Layer 1: Milestone Heading */}
+      {/* Staggered Layer 1: Milestone Heading (Unmasks first in Phase 4 Interface Reveal) */}
       <p
         className="relative text-[11px] sm:text-[13px] font-normal uppercase tracking-[0.34em] text-[var(--text-secondary)] will-change-[opacity,transform,filter]"
         style={{
           transitionProperty: "opacity, transform, filter",
-          transitionDuration: isHidden ? "360ms" : "580ms",
+          transitionDuration: isHidden ? "360ms" : "680ms",
           transitionDelay: isHidden ? "0ms" : "80ms",
           transitionTimingFunction: EASE_OUT_CINEMA,
           opacity: isHidden ? 0 : 1,
-          transform: isHidden ? "translateY(-10px)" : "translateY(0px)",
-          filter: isHidden ? "blur(7px)" : "blur(0px)",
+          transform: isHidden ? "translateY(10px)" : "translateY(0px)",
+          filter: isHidden ? "blur(6px)" : "blur(0px)",
         }}
       >
         {heading}
       </p>
 
-      {/* Staggered Layer 2: Prominent Floating Countdown */}
+      {/* Staggered Layer 2: Prominent Floating Countdown (Second in Phase 4 cascade) */}
       <div
         className="relative will-change-[opacity,transform,filter]"
         style={{
           transitionProperty: "opacity, transform, filter",
-          transitionDuration: isHidden ? "390ms" : "640ms",
-          transitionDelay: isHidden ? "55ms" : "140ms",
+          transitionDuration: isHidden ? "390ms" : "760ms",
+          transitionDelay: isHidden ? "55ms" : "200ms",
           transitionTimingFunction: EASE_OUT_CINEMA,
           opacity: isHidden ? 0 : 1,
           transform: isHidden
-            ? "translateY(-12px) scale(0.985)"
+            ? "translateY(14px) scale(0.985)"
             : "translateY(0px) scale(1)",
-          filter: isHidden ? "blur(10px)" : "blur(0px)",
+          filter: isHidden ? "blur(9px)" : "blur(0px)",
         }}
       >
         {isCelebration ? (
@@ -154,17 +154,17 @@ export function CountdownReadout({
         )}
       </div>
 
-      {/* Staggered Layer 3: Minimal Unit Indicators */}
+      {/* Staggered Layer 3: Minimal Unit Indicators (Third in Phase 4 cascade) */}
       <p
         className="relative mt-4 sm:mt-5 text-[10px] sm:text-[11px] font-normal uppercase tracking-[0.3em] text-[var(--text-muted)] will-change-[opacity,transform,filter]"
         style={{
           transitionProperty: "opacity, transform, filter",
-          transitionDuration: isHidden ? "340ms" : "560ms",
-          transitionDelay: isHidden ? "95ms" : "200ms",
+          transitionDuration: isHidden ? "340ms" : "680ms",
+          transitionDelay: isHidden ? "95ms" : "320ms",
           transitionTimingFunction: EASE_OUT_CINEMA,
           opacity: isHidden ? 0 : 1,
-          transform: isHidden ? "translateY(-8px)" : "translateY(0px)",
-          filter: isHidden ? "blur(6px)" : "blur(0px)",
+          transform: isHidden ? "translateY(8px)" : "translateY(0px)",
+          filter: isHidden ? "blur(5px)" : "blur(0px)",
         }}
         aria-hidden="true"
       >

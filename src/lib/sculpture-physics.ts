@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 export type SculptureInteractionState =
+  | "entrance"
   | "ambient"
   | "grabbed"
   | "dragging"
@@ -349,6 +350,29 @@ export class InterlockedSculpturePhysics {
   }
 
   /**
+   * Snaps the sculpture silently to its initial opening choreography pose on Frame 0
+   * (while studio lights are dark) so the website entrance starts with zero snap/jump.
+   */
+  public snapToInitialPose(
+    yaw: number,
+    pitch: number,
+    ringSpreadZ: number,
+    ringTiltDelta: number
+  ): void {
+    this.ambientBlend = 0;
+    this.dragYaw = 0;
+    this.dragPitch = 0;
+    this.dragVelYaw = 0;
+    this.dragVelPitch = 0;
+    this.eulerTmp.set(pitch, yaw, 0, "YXZ");
+    this.currentGroupQuat.setFromEuler(this.eulerTmp);
+    this.targetGroupQuat.copy(this.currentGroupQuat);
+    this.groupPosition.set(0, 0, 0);
+    this.composeRingPose(true, ringTiltDelta, 0, ringSpreadZ, this.quatA, this.posA);
+    this.composeRingPose(false, ringTiltDelta, 0, ringSpreadZ, this.quatB, this.posB);
+  }
+
+  /**
    * Called on pointerdown — cleanly hands ownership to user drag without jumps.
    */
   public beginGrab(): void {
@@ -544,6 +568,7 @@ export class InterlockedSculpturePhysics {
     const { state } = input;
     const isUserHolding = state === "grabbed" || state === "dragging";
     const isCinematic =
+      state === "entrance" ||
       state === "evolution-prep" ||
       state === "evolving" ||
       state === "replay-rewind";

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { evaluateEntranceFrame } from "@/editions/entrance-choreography";
 import { EVOLUTION_STYLE_MODULES } from "@/editions/evolution-choreography";
 import {
   DEFAULT_RING_SPEC,
@@ -156,5 +157,70 @@ describe("Interlocked Hollow-Ring Rigid-Body Physics Engine", () => {
 
       expect(minClearance).toBeGreaterThan(0.03);
     }
+  });
+
+  it("maintains strict positive clearance and zero-snap handoff throughout the 3-second website entrance animation", () => {
+    const physics = new InterlockedSculpturePhysics(DEFAULT_RING_SPEC);
+    const start = evaluateEntranceFrame(0, false);
+    physics.snapToInitialPose(
+      start.groupYaw,
+      start.groupPitch,
+      start.ringSpreadZ,
+      start.ringTiltDelta
+    );
+
+    let minClearance = Number.POSITIVE_INFINITY;
+    let maxStepAngle = 0;
+    let lastQuat = physics
+      .step({
+        dt: 1 / 60,
+        state: "entrance",
+        ambientPhase: 0,
+        orbitSpeed: 0.16,
+        yawAmplitude: 0.56,
+        pitchAmplitude: 0.24,
+        independentPulseSpeed: 0.34,
+        floatAmplitude: 0.11,
+        motionScale: 1,
+        pointerX: 0,
+        pointerY: 0,
+        cinematicGroupYaw: start.groupYaw,
+        cinematicGroupPitch: start.groupPitch,
+        cinematicRingSpreadZ: start.ringSpreadZ,
+        cinematicRingTiltDelta: start.ringTiltDelta,
+      })
+      .groupQuaternion.clone();
+
+    // Simulate full 3.0s entrance at 60fps + 1.0s seamless ambient handoff
+    for (let i = 1; i <= 240; i++) {
+      const inEntrance = i <= 180;
+      const eFrame = inEntrance ? evaluateEntranceFrame(i / 180, false) : null;
+      const out = physics.step({
+        dt: 1 / 60,
+        state: inEntrance ? "entrance" : "returning-to-ambient",
+        ambientPhase: inEntrance ? 0 : (i - 180) * (1 / 60),
+        orbitSpeed: 0.16,
+        yawAmplitude: 0.56,
+        pitchAmplitude: 0.24,
+        independentPulseSpeed: 0.34,
+        floatAmplitude: 0.11,
+        motionScale: 1,
+        pointerX: 0,
+        pointerY: 0,
+        cinematicGroupYaw: eFrame ? eFrame.groupYaw : 0,
+        cinematicGroupPitch: eFrame ? eFrame.groupPitch : 0,
+        cinematicRingSpreadZ: eFrame ? eFrame.ringSpreadZ : 0,
+        cinematicRingTiltDelta: eFrame ? eFrame.ringTiltDelta : 0,
+      });
+
+      minClearance = Math.min(minClearance, out.minSurfaceClearance);
+      const stepAngle = lastQuat.angleTo(out.groupQuaternion);
+      maxStepAngle = Math.max(maxStepAngle, stepAngle);
+      lastQuat = out.groupQuaternion.clone();
+    }
+
+    expect(minClearance).toBeGreaterThan(0.03);
+    // Smooth continuous angular velocity across entrance & ambient handoff (zero snap!)
+    expect(maxStepAngle).toBeLessThan(0.08);
   });
 });

@@ -379,39 +379,42 @@ export function createEvolvablePBRMaterial(
         `#include <emissivemap_fragment>
         float loopAng = atan(vSculptLocalPos.y, vSculptLocalPos.x);
 
-        // Keep Phase 1 & 2 buildup illumination in pure neutral titanium light so the
-        // upcoming material color remains 100% concealed until Phase 3 Transformation Impact!
-        vec3 buildupLightCol = mix(vec3(0.82, 0.86, 0.90), uEdgeColor, smoothstep(0.0, 0.12, uWaveProgress));
-        vec3 sweepLightCol = mix(vec3(0.88, 0.91, 0.94), uImpactColor, smoothstep(0.0, 0.18, uWaveProgress));
+        // Strict anti-spoiler light lock: keep ALL buildup, impact flash, and early transformation crest
+        // strictly in neutral titanium silver/white until the sculpture itself exposes its new material!
+        float colorUnveil = smoothstep(0.32, 0.70, uWaveProgress);
+        vec3 neutralSilver = vec3(0.84, 0.87, 0.91);
+        vec3 buildupLightCol = mix(neutralSilver, uEdgeColor, colorUnveil);
+        vec3 impactLightCol = mix(vec3(0.92, 0.94, 0.97), uImpactColor, colorUnveil);
+        vec3 crestLightCol = mix(neutralSilver, uEdgeColor, smoothstep(0.42, 0.78, uWaveProgress));
 
-        // Phase 1: Subtle subsurface energy awakening beneath the metal
+        // Phase 1: Subtle neutral subsurface energy awakening beneath the metal
         if (uAwakening > 0.001) {
           float underglow = 0.5 + 0.5 * sin(loopAng * 2.0 - uTime * 2.4);
           totalEmissiveRadiance += buildupLightCol * (uAwakening * underglow * 0.09);
         }
 
-        // Phase 2: Smooth light wave accumulating along curved ribbon geometry
+        // Phase 2: Smooth neutral light wave accumulating along curved ribbon geometry
         if (uAccumulation > 0.001) {
           float smoothRidge = pow(max(0.0, 1.0 - abs(sin(vSculptUv.y * 6.2831853))), 2.2);
           float travelingLight = 0.5 + 0.5 * sin(loopAng * 3.0 - uTime * 5.0);
-          totalEmissiveRadiance += buildupLightCol * (uAccumulation * (0.28 + smoothRidge * 0.72) * travelingLight * 0.24);
+          totalEmissiveRadiance += buildupLightCol * (uAccumulation * (0.28 + smoothRidge * 0.72) * travelingLight * 0.22);
         }
 
-        // Phase 3: Controlled transformation impact illumination surge
+        // Phase 2 Ignition: Controlled neutral silver-white transformation surge (never exposes target color early!)
         if (uImpactPulse > 0.001) {
-          totalEmissiveRadiance += uImpactColor * (uImpactPulse * 0.26);
+          totalEmissiveRadiance += impactLightCol * (uImpactPulse * 0.24);
         }
 
-        // Phase 4: Soft continuous liquid-light boundary along the evolving wavefront
+        // Phase 2-3: Soft continuous liquid-light boundary along the evolving wavefront
         if (evoCrest > 0.002) {
-          totalEmissiveRadiance += uEdgeColor * (evoCrest * 0.24);
+          totalEmissiveRadiance += crestLightCol * (evoCrest * 0.22);
         }
 
-        // Phase 5: Final craftsmanship grazing specular sweep (neutral on pre-impact sweep, edition-tinted on final reveal)
+        // Phase 5 / Entrance: Refined directional grazing specular sweep
         if (uRevealSweep > -0.95 && uRevealSweep < 1.55) {
           float proj = (vSculptWorldPos.x * 0.14 + vSculptWorldPos.y * 0.14) + 0.5;
           float band = exp(-pow((proj - uRevealSweep) / 0.14, 2.0));
-          totalEmissiveRadiance += sweepLightCol * (band * 0.22);
+          totalEmissiveRadiance += impactLightCol * (band * 0.22);
         }
         `
       );

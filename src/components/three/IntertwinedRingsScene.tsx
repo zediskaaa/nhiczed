@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { createRefractiveRippleSystem } from "@/editions/energy-ripple-shader";
+import { createBackgroundRipple } from "@/editions/energy-ripple-shader";
+import {
+  ENTRANCE_TIMING,
+  evaluateEntranceFrame,
+} from "@/editions/entrance-choreography";
 import {
   EVOLUTION_STYLE_MODULES,
   EVOLUTION_TIMING_CONSTANTS,
@@ -38,7 +42,11 @@ export interface IntertwinedRingsSceneProps {
   activeEdition: SculptureEdition;
   sequenceCommand: SculptureSequenceCommand | null;
   isCelebratingModalOpen: boolean;
-  /** Fires smoothly after the unobstructed Final Reveal (~95% progress) so Celebration UI enters seamlessly. */
+  /** Fires once (~2.16s into initial opening) as the rings settle so the HUD enters cleanly. */
+  onEntranceHudReady?: () => void;
+  /** Fires once (~3.0s) when initial opening finishes handing off to live ambient & drag controls. */
+  onEntranceComplete?: () => void;
+  /** Fires smoothly after the unobstructed Final Reveal (~96% progress) so Celebration UI enters seamlessly. */
   onRevealReady?: (
     commandId: number,
     kind: SculptureSequenceCommand["kind"],
@@ -367,6 +375,8 @@ export function IntertwinedRingsScene({
   activeEdition,
   sequenceCommand,
   isCelebratingModalOpen,
+  onEntranceHudReady,
+  onEntranceComplete,
   onRevealReady,
   onSequenceComplete,
 }: IntertwinedRingsSceneProps) {
@@ -375,7 +385,7 @@ export function IntertwinedRingsScene({
   const dimOverlayRef = useRef<HTMLDivElement>(null);
   const [webglFailed, setWebglFailed] = useState(false);
   const [cursorMode, setCursorMode] = useState<"grab" | "grabbing" | "default">(
-    "grab"
+    "default"
   );
 
   const livePropsRef = useRef({
@@ -383,6 +393,8 @@ export function IntertwinedRingsScene({
     activeEdition,
     sequenceCommand,
     isCelebratingModalOpen,
+    onEntranceHudReady,
+    onEntranceComplete,
     onRevealReady,
     onSequenceComplete,
   });
@@ -393,6 +405,8 @@ export function IntertwinedRingsScene({
       activeEdition,
       sequenceCommand,
       isCelebratingModalOpen,
+      onEntranceHudReady,
+      onEntranceComplete,
       onRevealReady,
       onSequenceComplete,
     };
@@ -401,6 +415,8 @@ export function IntertwinedRingsScene({
     activeEdition,
     sequenceCommand,
     isCelebratingModalOpen,
+    onEntranceHudReady,
+    onEntranceComplete,
     onRevealReady,
     onSequenceComplete,
   ]);
@@ -537,11 +553,11 @@ export function IntertwinedRingsScene({
     const particlePoints = new THREE.Points(particleGeo, particleMat);
     sculptureGroup.add(particlePoints);
 
-    // Multi-Layered 3D Volumetric Refractive Energy Ripple System (centered inside the rings)
-    const rippleSystem = createRefractiveRippleSystem(initialEd);
-    scene.add(rippleSystem.group);
+    // Zero-Lag Single-Pass Background Environmental Ripple (hardware Early-Z locked at z = 0.9999 strictly behind the rings!)
+    const backgroundRipple = createBackgroundRipple(initialEd);
+    scene.add(backgroundRipple.mesh);
 
-    // Dynamic Edition-Colored Core Light radiating from inside the sculpture during ripple release
+    // Dynamic Newly-Revealed Core Light radiating subtly ONLY during Phase 4 Energy Release
     const rippleCoreLight = new THREE.PointLight(
       new THREE.Color(initialEd.evolutionEdgeColor),
       0,
@@ -610,12 +626,13 @@ export function IntertwinedRingsScene({
     // Fixed-timestep Rigid-Body Hollow-Ring Physics Engine
     const physics = new InterlockedSculpturePhysics(DEFAULT_RING_SPEC);
 
-    // Responsive sizing
+    // Responsive sizing (keeps background ripple circular across desktop & portrait mobile)
     const updateSize = () => {
       const width = container.clientWidth || window.innerWidth;
       const height = container.clientHeight || window.innerHeight;
       renderer.setSize(width, height, false);
       camera.aspect = width / Math.max(1, height);
+      backgroundRipple.setAspect(camera.aspect);
 
       if (camera.aspect < 0.65) {
         baseCameraZ = 12.2;
@@ -628,12 +645,16 @@ export function IntertwinedRingsScene({
     };
 
     updateSize();
-    smoothBaseCamZ = baseCameraZ;
+    // Pre-compile all shaders (including background ripple) upfront so Phase 4 ignition has ZERO frame drop!
+    backgroundRipple.mesh.visible = true;
+    renderer.compile(scene, camera);
+    backgroundRipple.mesh.visible = false;
+
     const resizeObserver = new ResizeObserver(updateSize);
     resizeObserver.observe(container);
 
     // --- Coordinated Interaction State Machine ---
-    let interactionState: SculptureInteractionState = "ambient";
+    let interactionState: SculptureInteractionState = "entrance";
     let activePointerId: number | null = null;
     let lastDragX = 0;
     let lastDragY = 0;
@@ -656,6 +677,7 @@ export function IntertwinedRingsScene({
     };
 
     const isCinematicLocked = () =>
+      interactionState === "entrance" ||
       interactionState === "replay-rewind" ||
       interactionState === "evolution-prep" ||
       interactionState === "evolving";
@@ -759,6 +781,21 @@ export function IntertwinedRingsScene({
     };
     motionQuery.addEventListener("change", onMotionPrefChange);
 
+    // --- One-Time Luxury Website Entrance Controller (~3.0s, never replays on modal close) ---
+    let isEntranceActive = true;
+    let entranceElapsedSec = 0;
+    let entranceHudFired = false;
+    const openingFrame = evaluateEntranceFrame(0, prefersCalmerMotion);
+    physics.snapToInitialPose(
+      openingFrame.groupYaw,
+      openingFrame.groupPitch,
+      openingFrame.ringSpreadZ,
+      openingFrame.ringTiltDelta
+    );
+    smoothBaseCamZ = baseCameraZ + openingFrame.cameraDollyZ;
+    camera.position.set(0, 0, smoothBaseCamZ);
+    cinematicAudio.playEntranceResonance(initialEd);
+
     // --- Single Authoritative Continuous Timeline Controller (Zero Dead Pauses, Zero Double-Starts) ---
     let appliedCommandId = -1;
     let appliedEditionId = initialEd.id;
@@ -775,11 +812,11 @@ export function IntertwinedRingsScene({
     let revealReadyFired = false;
 
     // Residual smoothed cinematic offsets for zero-snap settling into ambient
-    let smoothCinYaw = 0;
-    let smoothCinPitch = 0;
-    let smoothCinSpread = 0;
-    let smoothCinTilt = 0;
-    let smoothCamDolly = 0;
+    let smoothCinYaw = openingFrame.groupYaw;
+    let smoothCinPitch = openingFrame.groupPitch;
+    let smoothCinSpread = openingFrame.ringSpreadZ;
+    let smoothCinTilt = openingFrame.ringTiltDelta;
+    let smoothCamDolly = openingFrame.cameraDollyZ;
 
     const updateAtmosphereDom = (hex: string, alpha: number) => {
       if (!glowLayerRef.current) return;
@@ -789,10 +826,21 @@ export function IntertwinedRingsScene({
       glowLayerRef.current.style.background = `radial-gradient(ellipse 56% 52% at 50% 50%, ${hex}${alphaHex} 0%, rgba(20, 24, 28, 0.36) 52%, rgba(8, 10, 12, 0) 84%)`;
     };
 
-    updateAtmosphereDom(
-      initialEd.atmosphere.centerGlowHex,
-      initialEd.atmosphere.centerGlowAlpha
-    );
+    updateAtmosphereDom(initialEd.atmosphere.centerGlowHex, 0);
+    if (dimOverlayRef.current) {
+      dimOverlayRef.current.style.opacity = openingFrame.darknessVeil.toFixed(3);
+    }
+
+    const restoreEntranceEnvIntensity = (ed: SculptureEdition) => {
+      handleA.material.envMapIntensity = ed.primaryMaterial.envMapIntensity;
+      handleB.material.envMapIntensity = ed.secondaryMaterial.envMapIntensity;
+      handleInner.material.envMapIntensity = (
+        ed.innerRingMaterial ?? ed.primaryMaterial
+      ).envMapIntensity;
+      handleA.uniforms.uRevealSweep.value = -1;
+      handleB.uniforms.uRevealSweep.value = -1;
+      handleInner.uniforms.uRevealSweep.value = -1;
+    };
 
     const applyInstantEdition = (ed: SculptureEdition) => {
       isTimelineActive = false;
@@ -806,20 +854,24 @@ export function IntertwinedRingsScene({
       innerRingPivot.visible = ed.hasInnerSovereignRing;
       innerRingPivot.scale.setScalar(ed.hasInnerSovereignRing ? 1 : 0.001);
       particleMat.opacity = 0;
-      rippleSystem.reset();
+      backgroundRipple.reset();
       rippleCoreLight.intensity = 0;
-      if (dimOverlayRef.current) dimOverlayRef.current.style.opacity = "0";
-      updateAtmosphereDom(
-        ed.atmosphere.centerGlowHex,
-        ed.atmosphere.centerGlowAlpha
-      );
+      if (!isEntranceActive && dimOverlayRef.current) {
+        dimOverlayRef.current.style.opacity = "0";
+      }
+      if (!isEntranceActive) {
+        updateAtmosphereDom(
+          ed.atmosphere.centerGlowHex,
+          ed.atmosphere.centerGlowAlpha
+        );
+      }
       canvas.setAttribute(
         "aria-label",
         `Interactive 3D intertwined sculpture — ${ed.name}`
       );
       // Wrap completed 2π revolution cleanly to 0 rad so the sculpture NEVER spins backwards!
       smoothCinYaw = wrapSignedAngle(smoothCinYaw);
-      if (isCinematicLocked()) {
+      if (!isEntranceActive && isCinematicLocked()) {
         physics.resetInteractionVelocities();
         interactionState = "returning-to-ambient";
         setCursorMode("grab");
@@ -827,6 +879,17 @@ export function IntertwinedRingsScene({
     };
 
     const startCommand = (cmd: SculptureSequenceCommand) => {
+      // If a dev/explicit command fires during initial opening, cleanly conclude entrance first
+      if (isEntranceActive) {
+        isEntranceActive = false;
+        restoreEntranceEnvIntensity(cmd.fromEdition);
+        if (!entranceHudFired) {
+          entranceHudFired = true;
+          livePropsRef.current.onEntranceHudReady?.();
+        }
+        livePropsRef.current.onEntranceComplete?.();
+      }
+
       appliedCommandId = cmd.id;
       appliedEditionId = cmd.toEdition.id;
       activeCommandKind = cmd.kind;
@@ -890,18 +953,21 @@ export function IntertwinedRingsScene({
         initialWave
       );
 
-      particleMat.color.set(toEdition.evolutionEdgeColor);
-      rippleSystem.setEditionPalette(toEdition);
+      // Keep particles strictly neutral silver until environmentColorBlend opens AFTER color reveal
+      particleMat.color.set(0xd8dfe6);
+      backgroundRipple.setEditionPalette(toEdition);
       rippleCoreLight.color.set(toEdition.evolutionEdgeColor);
+      rippleCoreLight.intensity = 0;
       if (fromEdition.hasInnerSovereignRing || toEdition.hasInnerSovereignRing) {
         innerRingPivot.visible = true;
       }
 
-      // Schedule sample-accurate layered cinematic soundscape directly off the authoritative timeline!
+      // Schedule sample-accurate layered cinematic soundscape with post-reveal ripple marker!
       cinematicAudio.playEvolutionSequence(toEdition, {
         rewindDurationSec: rewindDurationSec / timelinePlaybackRate,
         forwardDurationSec: forwardDurationSec / timelinePlaybackRate,
         impactNorm: EVOLUTION_TIMING_CONSTANTS.IMPACT_NORM,
+        rippleReleaseNorm: EVOLUTION_TIMING_CONSTANTS.RIPPLE_RELEASE_NORM,
         resolveNorm: EVOLUTION_TIMING_CONSTANTS.RESOLVE_NORM,
       });
     };
@@ -917,12 +983,13 @@ export function IntertwinedRingsScene({
     const dstFillCol = new THREE.Color();
     const dstPtrCol = new THREE.Color();
     const dstGlowCol = new THREE.Color();
+    const neutralSilverCol = new THREE.Color(0xd8dfe6);
     const spineTmp = new THREE.Vector3();
     const transformedTmp = new THREE.Vector3();
+    const originProjTmp = new THREE.Vector3();
 
     let ambientPhase = 0;
-    let entranceProgress = 0;
-    let currentScale = 0.92;
+    let currentScale = openingFrame.sculptureScale;
     let lastTimestamp = performance.now();
     let rafId: number | null = null;
 
@@ -938,6 +1005,8 @@ export function IntertwinedRingsScene({
         activeEdition: desiredEdition,
         sequenceCommand: desiredCmd,
         isCelebratingModalOpen: modalOpen,
+        onEntranceHudReady: entranceHudReadyCb,
+        onEntranceComplete: entranceCompleteCb,
         onRevealReady: revealReadyCb,
         onSequenceComplete: completeCb,
       } = livePropsRef.current;
@@ -952,9 +1021,58 @@ export function IntertwinedRingsScene({
         applyInstantEdition(desiredEdition);
       }
 
-      // Advance SINGLE authoritative continuous timeline (zero dead stops or repeated segments)
+      // Advance One-Time Luxury Website Entrance (~3.0s, strictly independent of monthly evolution)
+      let entranceFrame = isEntranceActive
+        ? evaluateEntranceFrame(
+            Math.min(
+              1,
+              entranceElapsedSec /
+                (prefersCalmerMotion
+                  ? ENTRANCE_TIMING.REDUCED_DURATION_SEC
+                  : ENTRANCE_TIMING.DURATION_SEC)
+            ),
+            prefersCalmerMotion
+          )
+        : null;
+
+      if (isEntranceActive) {
+        interactionState = "entrance";
+        entranceElapsedSec += dt;
+        const entranceDur = prefersCalmerMotion
+          ? ENTRANCE_TIMING.REDUCED_DURATION_SEC
+          : ENTRANCE_TIMING.DURATION_SEC;
+        const eNorm = Math.min(1, entranceElapsedSec / entranceDur);
+        entranceFrame = evaluateEntranceFrame(eNorm, prefersCalmerMotion);
+
+        if (!entranceHudFired && eNorm >= ENTRANCE_TIMING.HUD_REVEAL_NORM) {
+          entranceHudFired = true;
+          entranceHudReadyCb?.();
+        }
+
+        if (eNorm >= 1) {
+          isEntranceActive = false;
+          entranceFrame = null;
+          restoreEntranceEnvIntensity(desiredEdition);
+          smoothCinYaw = 0;
+          smoothCinPitch = 0;
+          smoothCinSpread = 0;
+          smoothCinTilt = 0;
+          smoothCamDolly = 0;
+          physics.resetInteractionVelocities();
+          interactionState = modalOpen ? "celebration" : "returning-to-ambient";
+          setCursorMode(modalOpen ? "default" : "grab");
+          if (dimOverlayRef.current) dimOverlayRef.current.style.opacity = "0";
+          updateAtmosphereDom(
+            desiredEdition.atmosphere.centerGlowHex,
+            desiredEdition.atmosphere.centerGlowAlpha
+          );
+          entranceCompleteCb?.();
+        }
+      }
+
+      // Advance SINGLE authoritative continuous evolution timeline (zero dead stops or repeated segments)
       let evoFrame: EvolutionFrameKinematics = IDLE_EVOLUTION_FRAME;
-      let visualBlend = 1.0;
+      let envColorBlend = 1.0;
 
       if (isTimelineActive) {
         timelineElapsedSec += dt * timelinePlaybackRate;
@@ -964,16 +1082,17 @@ export function IntertwinedRingsScene({
           interactionState = "replay-rewind";
           const rwNorm = Math.min(1, timelineElapsedSec / rewindDurationSec);
           evoFrame = evaluateRewindFrame(rwNorm);
-          visualBlend = evoFrame.shaderWaveProgress;
+          envColorBlend = evoFrame.environmentColorBlend;
         } else {
           interactionState = "evolving";
           const forwardElapsed = Math.max(0, timelineElapsedSec - rewindDurationSec);
           const tNorm = Math.min(1, forwardElapsed / forwardDurationSec);
           const styleMod = EVOLUTION_STYLE_MODULES[forwardStyle];
           evoFrame = styleMod.evaluateFrame(tNorm);
-          visualBlend = evoFrame.shaderWaveProgress;
+          // Strict anti-spoiler environment gate (0.0 until rings reveal their new color!)
+          envColorBlend = evoFrame.environmentColorBlend;
 
-          // Synchronized Celebration Reveal handoff right after unobstructed Phase 5 Final Reveal
+          // Synchronized Celebration Reveal handoff right after unobstructed Phase 5 Settlement
           if (!revealReadyFired && tNorm >= EVOLUTION_TIMING_CONSTANTS.REVEAL_READY_NORM) {
             revealReadyFired = true;
             revealReadyCb?.(
@@ -1033,9 +1152,21 @@ export function IntertwinedRingsScene({
           innerRingPivot.scale.setScalar(Math.max(0.001, rScale));
           if (rScale <= 0.01) innerRingPivot.visible = false;
         }
+      } else if (entranceFrame) {
+        // Phase 1-3 Entrance: gradual studio reflection emergence & grazing sweep on current material
+        handleA.material.envMapIntensity =
+          desiredEdition.primaryMaterial.envMapIntensity * entranceFrame.envMapFactor;
+        handleB.material.envMapIntensity =
+          desiredEdition.secondaryMaterial.envMapIntensity * entranceFrame.envMapFactor;
+        handleInner.material.envMapIntensity =
+          (desiredEdition.innerRingMaterial ?? desiredEdition.primaryMaterial)
+            .envMapIntensity * entranceFrame.envMapFactor;
+        handleA.uniforms.uRevealSweep.value = entranceFrame.revealSweep;
+        handleB.uniforms.uRevealSweep.value = entranceFrame.revealSweep;
+        handleInner.uniforms.uRevealSweep.value = entranceFrame.revealSweep;
       }
 
-      // Advance ambient kinetic time cleanly (paused during user hold & cinematics)
+      // Advance ambient kinetic time cleanly (paused during user hold, entrance & evolution)
       const motionScale = prefersCalmerMotion ? 0.45 : 1.0;
       const editionForMotion = isSequencePlaying ? toEdition : desiredEdition;
       const kin = editionForMotion.kinematics;
@@ -1058,13 +1189,19 @@ export function IntertwinedRingsScene({
       handleB.uniforms.uTime.value = shaderTime;
       handleInner.uniforms.uTime.value = shaderTime;
 
-      // Feed authoritative smooth evolution curves directly during playback, and gently decay residuals after completion
+      // Feed authoritative choreography offsets cleanly (Entrance OR Evolution, never competing!)
       if (isSequencePlaying) {
         smoothCinYaw = evoFrame.extraGroupYaw;
         smoothCinPitch = evoFrame.extraGroupPitch;
         smoothCinSpread = evoFrame.ringSeparationZ;
         smoothCinTilt = evoFrame.ringTiltDelta;
         smoothCamDolly = evoFrame.cameraDollyOffsetZ;
+      } else if (entranceFrame) {
+        smoothCinYaw = entranceFrame.groupYaw;
+        smoothCinPitch = entranceFrame.groupPitch;
+        smoothCinSpread = entranceFrame.ringSpreadZ;
+        smoothCinTilt = entranceFrame.ringTiltDelta;
+        smoothCamDolly = entranceFrame.cameraDollyZ;
       } else {
         const decayAlpha = 1 - Math.exp(-3.4 * dt);
         smoothCinYaw *= 1 - decayAlpha;
@@ -1107,15 +1244,12 @@ export function IntertwinedRingsScene({
           THREE.MathUtils.degToRad(56) + Math.sin(shaderTime * 0.65) * 0.14;
       }
 
-      // Entrance scale + Evolution scale
-      if (entranceProgress < 1) {
-        entranceProgress = Math.min(1, entranceProgress + dt * 0.72);
-      }
-      const easedEntrance = 1 - Math.pow(1 - entranceProgress, 3);
-      const desiredScale =
-        (modalOpen ? 1.035 : 0.92 + 0.08 * easedEntrance) *
-        (isSequencePlaying ? evoFrame.sculptureScaleMultiplier : 1);
-      currentScale += (desiredScale - currentScale) * (1 - Math.exp(-6.5 * dt));
+      // Sculpture Scale (Entrance depth arrival OR Evolution breathing OR Modal subtle poise)
+      const desiredScale = entranceFrame
+        ? entranceFrame.sculptureScale
+        : (modalOpen ? 1.035 : 1.0) *
+          (isSequencePlaying ? evoFrame.sculptureScaleMultiplier : 1);
+      currentScale += (desiredScale - currentScale) * (1 - Math.exp(-7.5 * dt));
       sculptureGroup.scale.setScalar(currentScale);
 
       // Update Orbital Metallic Embers / Crystalline Shards strictly when active
@@ -1165,29 +1299,23 @@ export function IntertwinedRingsScene({
         particleMat.opacity = 0;
       }
 
-      // Multi-Layered 3D Refractive Energy Ripple & Synchronized Core Ring Illumination
-      if (isSequencePlaying && (evoFrame.shockwaveProgress >= 0 || evoFrame.impactPulse > 0.002)) {
-        rippleSystem.update(
-          evoFrame.shockwaveProgress,
-          evoFrame.impactPulse,
-          shaderTime,
-          physOut.groupQuaternion
-        );
-        rippleCoreLight.intensity = evoFrame.rippleLightIntensity * 6.2;
+      // Phase 4 Post-Reveal Core Ring Illumination (strictly 0 until AFTER rings reveal new color!)
+      if (isSequencePlaying && evoFrame.rippleLightIntensity > 0.002) {
+        rippleCoreLight.intensity = evoFrame.rippleLightIntensity * 4.4;
       } else {
-        rippleSystem.reset();
-        rippleCoreLight.intensity *= Math.exp(-9 * dt);
+        rippleCoreLight.intensity *= Math.exp(-10 * dt);
       }
 
       // Controlled Cinematic Noise-Based Camera Shake + Directional Impact Recoil Impulse (strictly camera layer)
       const recoilZ = isSequencePlaying && !prefersCalmerMotion
-        ? evoFrame.cameraImpactImpulse * 0.36
+        ? evoFrame.cameraImpactImpulse * 0.34
         : 0;
-      const targetBaseCamZ =
-        baseCameraZ +
-        smoothCamDolly +
-        Math.sin(ambientPhase * 0.55) * 0.1 * motionScale;
-      smoothBaseCamZ += (targetBaseCamZ - smoothBaseCamZ) * (1 - Math.exp(-5.4 * dt));
+      const ambientCamSway = entranceFrame
+        ? 0
+        : Math.sin(ambientPhase * 0.55) * 0.1 * motionScale;
+      const targetBaseCamZ = baseCameraZ + smoothCamDolly + ambientCamSway;
+      const camLerpRate = entranceFrame ? 8.5 : 5.4;
+      smoothBaseCamZ += (targetBaseCamZ - smoothBaseCamZ) * (1 - Math.exp(-camLerpRate * dt));
       camera.position.z = smoothBaseCamZ + recoilZ;
 
       if (
@@ -1229,82 +1357,116 @@ export function IntertwinedRingsScene({
       leftShadow.scale.setScalar(heightFactor);
       rightShadow.scale.setScalar(heightFactor);
 
-      // Smooth Studio Lighting, Atmosphere & Dimming Interpolation
+      // Smooth Studio Lighting, Atmosphere & Anti-Spoiler Color Gating
       const fromL = fromEdition.lighting;
       const toL = editionForMotion.lighting;
       const boost = isSequencePlaying ? evoFrame.lightBoost : 1.0;
 
+      const eKey = entranceFrame ? entranceFrame.keyLightFactor : 1.0;
+      const eRim = entranceFrame ? entranceFrame.rimLightFactor : 1.0;
+      const eFill = entranceFrame ? entranceFrame.fillLightFactor : 1.0;
+      const ePtr = entranceFrame ? entranceFrame.pointerLightFactor : 1.0;
+      const eShadow = entranceFrame ? entranceFrame.shadowFactor : 1.0;
+
       tmpKeyCol.set(fromL.keyColor);
       dstKeyCol.set(toL.keyColor);
-      keyLight.color.copy(tmpKeyCol).lerp(dstKeyCol, visualBlend);
+      keyLight.color.copy(tmpKeyCol).lerp(dstKeyCol, envColorBlend);
       keyLight.intensity =
-        THREE.MathUtils.lerp(fromL.keyIntensity, toL.keyIntensity, visualBlend) *
-        boost;
+        THREE.MathUtils.lerp(fromL.keyIntensity, toL.keyIntensity, envColorBlend) *
+        boost *
+        eKey;
 
       tmpRimCol.set(fromL.rimColor);
       dstRimCol.set(toL.rimColor);
-      rimLight.color.copy(tmpRimCol).lerp(dstRimCol, visualBlend);
+      rimLight.color.copy(tmpRimCol).lerp(dstRimCol, envColorBlend);
       rimLight.intensity =
-        THREE.MathUtils.lerp(fromL.rimIntensity, toL.rimIntensity, visualBlend) *
-        boost;
+        THREE.MathUtils.lerp(fromL.rimIntensity, toL.rimIntensity, envColorBlend) *
+        boost *
+        eRim;
 
       tmpFillCol.set(fromL.fillColor);
       dstFillCol.set(toL.fillColor);
-      fillLight.color.copy(tmpFillCol).lerp(dstFillCol, visualBlend);
-      fillLight.intensity = THREE.MathUtils.lerp(
-        fromL.fillIntensity,
-        toL.fillIntensity,
-        visualBlend
-      );
+      fillLight.color.copy(tmpFillCol).lerp(dstFillCol, envColorBlend);
+      fillLight.intensity =
+        THREE.MathUtils.lerp(fromL.fillIntensity, toL.fillIntensity, envColorBlend) *
+        eFill;
 
       tmpPtrCol.set(fromL.pointerLightColor);
       dstPtrCol.set(toL.pointerLightColor);
-      pointerLight.color.copy(tmpPtrCol).lerp(dstPtrCol, visualBlend);
+      pointerLight.color.copy(tmpPtrCol).lerp(dstPtrCol, envColorBlend);
       pointerLight.intensity =
         THREE.MathUtils.lerp(
           fromL.pointerLightIntensity,
           toL.pointerLightIntensity,
-          visualBlend
-        ) * boost;
+          envColorBlend
+        ) *
+        boost *
+        ePtr;
 
       renderer.toneMappingExposure = THREE.MathUtils.lerp(
         fromL.exposure,
         toL.exposure,
-        visualBlend
+        envColorBlend
       );
 
       shadowMat.opacity =
         THREE.MathUtils.lerp(
           fromEdition.atmosphere.shadowOpacity,
           editionForMotion.atmosphere.shadowOpacity,
-          visualBlend
-        ) * Math.min(1, heightFactor);
+          envColorBlend
+        ) *
+        Math.min(1, heightFactor) *
+        eShadow;
 
       if (dimOverlayRef.current) {
-        dimOverlayRef.current.style.opacity = isSequencePlaying
-          ? evoFrame.environmentDim.toFixed(3)
-          : "0";
+        if (entranceFrame) {
+          dimOverlayRef.current.style.opacity = entranceFrame.darknessVeil.toFixed(3);
+        } else {
+          dimOverlayRef.current.style.opacity = isSequencePlaying
+            ? evoFrame.environmentDim.toFixed(3)
+            : "0";
+        }
       }
 
-      if (isSequencePlaying) {
-        // Keep orbital particles & background aura concealed in fromEdition until Transformation Impact
+      if (entranceFrame) {
+        updateAtmosphereDom(
+          desiredEdition.atmosphere.centerGlowHex,
+          desiredEdition.atmosphere.centerGlowAlpha * entranceFrame.atmosphereFactor
+        );
+      } else if (isSequencePlaying) {
+        // Strict anti-spoiler gate: particles stay neutral silver & aura stays in fromEdition
+        // until envColorBlend opens AFTER the sculpture itself unveils the new material!
         tmpGlowCol
-          .set(fromEdition.evolutionEdgeColor)
-          .lerp(dstGlowCol.set(editionForMotion.evolutionEdgeColor), visualBlend);
+          .copy(neutralSilverCol)
+          .lerp(dstGlowCol.set(editionForMotion.evolutionEdgeColor), envColorBlend);
         particleMat.color.copy(tmpGlowCol);
 
         tmpGlowCol
           .set(fromEdition.atmosphere.centerGlowHex)
-          .lerp(dstGlowCol.set(editionForMotion.atmosphere.centerGlowHex), visualBlend);
+          .lerp(dstGlowCol.set(editionForMotion.atmosphere.centerGlowHex), envColorBlend);
         updateAtmosphereDom(
           `#${tmpGlowCol.getHexString()}`,
           THREE.MathUtils.lerp(
             fromEdition.atmosphere.centerGlowAlpha,
             editionForMotion.atmosphere.centerGlowAlpha,
-            visualBlend
+            envColorBlend
           ) +
-            evoFrame.impactPulse * 0.24
+            evoFrame.rippleLightIntensity * 0.16
         );
+      }
+
+      // Update background environmental ripple strictly behind the 3D rings (single-pass, zero FBO lag!)
+      if (isSequencePlaying && evoFrame.shockwaveProgress >= 0 && evoFrame.shockwaveStrength > 0.002) {
+        originProjTmp.copy(sculptureGroup.position).project(camera);
+        backgroundRipple.update(
+          evoFrame.shockwaveProgress,
+          evoFrame.shockwaveStrength,
+          shaderTime,
+          originProjTmp.x,
+          originProjTmp.y
+        );
+      } else {
+        backgroundRipple.reset();
       }
 
       renderer.render(scene, camera);
@@ -1345,7 +1507,7 @@ export function IntertwinedRingsScene({
       ribbonGeometry.dispose();
       innerHaloGeometry.dispose();
       particleGeo.dispose();
-      rippleSystem.dispose();
+      backgroundRipple.dispose();
       shadowGeo.dispose();
       handleA.material.dispose();
       handleB.material.dispose();

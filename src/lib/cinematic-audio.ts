@@ -144,13 +144,15 @@ export function resolveSoundProfileForEdition(
 }
 
 export interface EvolutionAudioSchedule {
-  /** Rewind duration in seconds (0 for standard forward evolution; ~1.7s for Celebrate Again). */
+  /** Rewind duration in seconds (0 for standard forward evolution; ~1.65s for Celebrate Again). */
   rewindDurationSec: number;
-  /** Total forward evolution duration in seconds (e.g. 6.8s). */
+  /** Total forward evolution duration in seconds (e.g. 7.8s). */
   forwardDurationSec: number;
-  /** Normalized progress [0..1] within forward evolution where Phase 3 Impact hits (e.g. 0.39). */
+  /** Normalized progress [0..1] where Material Transformation ignites directly on the rings (e.g. 0.30). */
   impactNorm: number;
-  /** Normalized progress [0..1] where Phase 5 Final Resolution begins (e.g. 0.82). */
+  /** Normalized progress [0..1] where the Refractive Shockwave releases AFTER color reveal (e.g. 0.65). */
+  rippleReleaseNorm: number;
+  /** Normalized progress [0..1] where Phase 5 Final Settlement begins (e.g. 0.89). */
   resolveNorm: number;
 }
 
@@ -409,6 +411,8 @@ class CinematicSoundEngine {
 
     const forwardStart = t0 + schedule.rewindDurationSec;
     const impactTime = forwardStart + schedule.forwardDurationSec * schedule.impactNorm;
+    const rippleTime =
+      forwardStart + schedule.forwardDurationSec * schedule.rippleReleaseNorm;
     const resolveTime = forwardStart + schedule.forwardDurationSec * schedule.resolveNorm;
     const endTime = forwardStart + schedule.forwardDurationSec;
 
@@ -610,39 +614,63 @@ class CinematicSoundEngine {
     burstNoise.start(impactTime);
     burstNoise.stop(impactTime + 1.1);
 
-    // 3D: Expanding Energy-Ripple Stereo Wave Whoosh (tracks the multi-layered 3D ripple from impact -> resolve)
-    const rippleDur = Math.max(1.2, resolveTime - impactTime);
+    // ------------------------------------------------------------------------
+    // Phase 4 (rippleTime -> resolveTime): Post-Reveal Refractive Shockwave Spatial Release
+    // Fires ONLY after the rings have revealed their new color (zero premature audio cues!).
+    // ------------------------------------------------------------------------
+    const rippleDur = Math.max(1.0, resolveTime - rippleTime);
+
+    // 4A: Clean crystalline spatial energy-release pulse (distinct from Phase 2 sub-bass impact)
+    const releaseOsc = this.track(ctx.createOscillator());
+    releaseOsc.type = "sine";
+    releaseOsc.frequency.setValueAtTime(profile.rootHz * 3.0, rippleTime);
+    releaseOsc.frequency.exponentialRampToValueAtTime(
+      profile.rootHz * 2.0,
+      rippleTime + 0.55
+    );
+
+    const releaseGain = this.track(ctx.createGain());
+    releaseGain.gain.setValueAtTime(0.0001, rippleTime);
+    releaseGain.gain.linearRampToValueAtTime(0.14, rippleTime + 0.022);
+    releaseGain.gain.exponentialRampToValueAtTime(0.0001, rippleTime + 0.95);
+
+    releaseOsc.connect(releaseGain);
+    releaseGain.connect(sessionGain);
+    releaseOsc.start(rippleTime);
+    releaseOsc.stop(rippleTime + 1.0);
+
+    // 4B: Expanding Spatial Optical Wave Whoosh tracking the screen-space shockwave dissipation
     const rippleNoise = this.track(ctx.createBufferSource());
     rippleNoise.buffer = this.noiseBuffer;
     rippleNoise.loop = true;
 
     const rippleBp = this.track(ctx.createBiquadFilter());
     rippleBp.type = "bandpass";
-    rippleBp.Q.value = 3.2;
-    rippleBp.frequency.setValueAtTime(1950, impactTime + 0.02);
-    rippleBp.frequency.exponentialRampToValueAtTime(240, resolveTime);
+    rippleBp.Q.value = 3.6;
+    rippleBp.frequency.setValueAtTime(2200, rippleTime + 0.015);
+    rippleBp.frequency.exponentialRampToValueAtTime(260, resolveTime);
 
     const ripplePan = this.track(ctx.createStereoPanner());
-    ripplePan.pan.setValueAtTime(0.45, impactTime);
-    ripplePan.pan.linearRampToValueAtTime(-0.45, resolveTime);
+    ripplePan.pan.setValueAtTime(0.42, rippleTime);
+    ripplePan.pan.linearRampToValueAtTime(-0.42, resolveTime);
 
     const rippleGain = this.track(ctx.createGain());
-    rippleGain.gain.setValueAtTime(0.0001, impactTime);
-    rippleGain.gain.linearRampToValueAtTime(0.18, impactTime + 0.14);
-    rippleGain.gain.exponentialRampToValueAtTime(0.04, impactTime + rippleDur * 0.65);
-    rippleGain.gain.exponentialRampToValueAtTime(0.0001, resolveTime + 0.25);
+    rippleGain.gain.setValueAtTime(0.0001, rippleTime);
+    rippleGain.gain.linearRampToValueAtTime(0.19, rippleTime + 0.11);
+    rippleGain.gain.exponentialRampToValueAtTime(0.045, rippleTime + rippleDur * 0.62);
+    rippleGain.gain.exponentialRampToValueAtTime(0.0001, resolveTime + 0.22);
 
     rippleNoise.connect(rippleBp);
     rippleBp.connect(ripplePan);
     ripplePan.connect(rippleGain);
     rippleGain.connect(sessionGain);
-    rippleNoise.start(impactTime);
-    rippleNoise.stop(resolveTime + 0.3);
+    rippleNoise.start(rippleTime);
+    rippleNoise.stop(resolveTime + 0.28);
 
     // ------------------------------------------------------------------------
-    // Phase 4: Continuous Material Evolution Texture (flows organically from impact -> resolve)
+    // Phase 2-3 (impactTime -> rippleTime): Continuous Material Transformation Texture on the Rings
     // ------------------------------------------------------------------------
-    const evolveDur = Math.max(0.8, resolveTime - impactTime);
+    const evolveDur = Math.max(0.8, rippleTime - impactTime);
 
     const texNoise = this.track(ctx.createBufferSource());
     texNoise.buffer = this.noiseBuffer;
@@ -654,48 +682,48 @@ class CinematicSoundEngine {
     texFilter.frequency.setValueAtTime(profile.evolveFilterLowHz, impactTime + 0.08);
     texFilter.frequency.exponentialRampToValueAtTime(
       profile.evolveFilterHighHz,
-      impactTime + evolveDur * 0.62
+      impactTime + evolveDur * 0.68
     );
     texFilter.frequency.exponentialRampToValueAtTime(
-      profile.evolveFilterLowHz * 1.6,
-      resolveTime + 0.3
+      profile.evolveFilterLowHz * 1.5,
+      rippleTime + 0.25
     );
 
     const texPan = this.track(ctx.createStereoPanner());
-    texPan.pan.setValueAtTime(-0.5, impactTime);
-    texPan.pan.linearRampToValueAtTime(0.5, resolveTime);
+    texPan.pan.setValueAtTime(-0.48, impactTime);
+    texPan.pan.linearRampToValueAtTime(0.48, rippleTime);
 
     const texGain = this.track(ctx.createGain());
     texGain.gain.setValueAtTime(0.0001, impactTime);
-    texGain.gain.linearRampToValueAtTime(0.14, impactTime + 0.35);
-    texGain.gain.linearRampToValueAtTime(0.11, resolveTime - 0.25);
-    texGain.gain.exponentialRampToValueAtTime(0.0001, resolveTime + 0.45);
+    texGain.gain.linearRampToValueAtTime(0.14, impactTime + 0.3);
+    texGain.gain.linearRampToValueAtTime(0.11, rippleTime - 0.18);
+    texGain.gain.exponentialRampToValueAtTime(0.0001, rippleTime + 0.35);
 
     texNoise.connect(texFilter);
     texFilter.connect(texPan);
     texPan.connect(texGain);
     texGain.connect(sessionGain);
     texNoise.start(impactTime);
-    texNoise.stop(resolveTime + 0.5);
+    texNoise.stop(rippleTime + 0.4);
 
-    // Evolving harmonic shimmer voice following the material reconstruction
+    // Evolving harmonic shimmer voice following the metallic reconstruction directly into ripple release
     const evolveOsc = this.track(ctx.createOscillator());
     evolveOsc.type = "sine";
     evolveOsc.frequency.setValueAtTime(profile.rootHz * 2, impactTime + 0.1);
     evolveOsc.frequency.exponentialRampToValueAtTime(
       profile.rootHz * 2 * profile.harmonicRatio,
-      resolveTime
+      rippleTime
     );
 
     const evolveGain = this.track(ctx.createGain());
     evolveGain.gain.setValueAtTime(0.0001, impactTime + 0.08);
-    evolveGain.gain.linearRampToValueAtTime(0.075, impactTime + evolveDur * 0.45);
-    evolveGain.gain.exponentialRampToValueAtTime(0.0001, resolveTime + 0.55);
+    evolveGain.gain.linearRampToValueAtTime(0.075, impactTime + evolveDur * 0.5);
+    evolveGain.gain.exponentialRampToValueAtTime(0.0001, rippleTime + 0.45);
 
     evolveOsc.connect(evolveGain);
     evolveGain.connect(sessionGain);
     evolveOsc.start(impactTime + 0.08);
-    evolveOsc.stop(resolveTime + 0.6);
+    evolveOsc.stop(rippleTime + 0.5);
 
     // ------------------------------------------------------------------------
     // Phase 5: Final Material Resolution (Lush Consonant Harmonic Release)
@@ -967,6 +995,51 @@ class CinematicSoundEngine {
         osc.start(t + note.delay);
         osc.stop(t + note.delay + note.dur + 0.06);
       }
+    }
+  }
+
+  /**
+   * Optional restrained metallic resonance for the initial website entrance.
+   * Plays ONLY if the AudioContext is already permitted/running and audio is unmuted —
+   * never forces autoplay or shows activation prompts.
+   */
+  public playEntranceResonance(edition: SculptureEdition): void {
+    if (this.muted || !this.ctx || !this.dryBus || !this.wetSendBus) return;
+    if (this.ctx.state !== "running") return;
+
+    const ctx = this.ctx;
+    const profile = resolveSoundProfileForEdition(edition);
+    const t = ctx.currentTime + 0.04;
+
+    const voice = ctx.createGain();
+    voice.gain.setValueAtTime(1.0, t);
+    voice.connect(this.dryBus);
+
+    const wet = ctx.createGain();
+    wet.gain.setValueAtTime(0.42, t);
+    voice.connect(wet);
+    wet.connect(this.wetSendBus);
+
+    const tones = [
+      { freq: profile.rootHz * 1.0, amp: 0.032, delay: 0.0, dur: 2.4 },
+      { freq: profile.rootHz * 2.0, amp: 0.022, delay: 0.35, dur: 2.1 },
+      { freq: profile.rootHz * 3.0, amp: 0.014, delay: 0.75, dur: 1.8 },
+    ];
+
+    for (const item of tones) {
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(item.freq, t + item.delay);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + item.delay);
+      g.gain.linearRampToValueAtTime(item.amp, t + item.delay + 0.45);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + item.delay + item.dur);
+
+      osc.connect(g);
+      g.connect(voice);
+      osc.start(t + item.delay);
+      osc.stop(t + item.delay + item.dur + 0.08);
     }
   }
 }
