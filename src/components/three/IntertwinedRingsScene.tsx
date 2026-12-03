@@ -32,9 +32,12 @@ import {
   type SculptureInteractionState,
 } from "@/lib/sculpture-physics";
 import {
-  createCanvasStudioEquirectTexture,
+  AdaptiveQualityMonitor,
+  buildProfileForTier,
+  computeOptimalPixelRatio,
+  computeResponsiveHeroCameraZ,
   createCompatibleWebGLRenderer,
-  isIOSWebKit,
+  createStudioEnvironmentMapPair,
 } from "@/lib/webgl-compat";
 import type { CountdownMode } from "@/lib/timepiece-engine";
 
@@ -143,71 +146,9 @@ function createSoftSparkTexture(): THREE.CanvasTexture {
   }
 
   const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
   texture.needsUpdate = true;
   return texture;
-}
-
-function createStudioEnvironmentMap(
-  renderer: THREE.WebGLRenderer,
-  theme: "dark" | "light" = "dark"
-): THREE.Texture {
-  try {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    pmrem.compileEquirectangularShader();
-
-    const envScene = new THREE.Scene();
-    // Daylight gallery uses warm studio stone base with dark contrast flags so metallic rings stay sculptural!
-    envScene.background = new THREE.Color(theme === "light" ? 0x646c75 : 0x080a0c);
-
-    const disposables: Array<{ dispose: () => void }> = [];
-
-    const addLightPanel = (
-      w: number,
-      h: number,
-      colorHex: number,
-      intensity: number,
-      pos: [number, number, number],
-      lookAt: [number, number, number]
-    ) => {
-      const geo = new THREE.PlaneGeometry(w, h);
-      const mat = new THREE.MeshBasicMaterial({
-        color: new THREE.Color(colorHex).multiplyScalar(intensity),
-        side: THREE.DoubleSide,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(pos[0], pos[1], pos[2]);
-      mesh.lookAt(lookAt[0], lookAt[1], lookAt[2]);
-      envScene.add(mesh);
-      disposables.push(geo, mat);
-    };
-
-    if (theme === "light") {
-      // Sunlit Museum Gallery Softbox Rig (warm alabaster ceiling + dark architectural flags for metallic depth)
-      addLightPanel(18, 7, 0xfffcf7, 2.7, [-3.4, 9.0, 5.8], [0, 0, 0]);
-      addLightPanel(6.5, 14, 0xf2eee7, 2.1, [9.2, 2.0, 4.4], [0, 0, 0]);
-      addLightPanel(7, 12, 0xd8dce2, 1.45, [-9.6, -1.2, 3.6], [0, 0, 0]);
-      addLightPanel(18, 9, 0xeae5dc, 1.15, [0, -8.8, 2.4], [0, 0, 0]);
-      // Architectural black contrast cards (essential in real jewelry photography on white backdrops!)
-      addLightPanel(6.5, 11, 0x161a20, 0.35, [-6.5, 2.2, 7.6], [0, 0, 0]);
-      addLightPanel(5.5, 10, 0x1a1f26, 0.35, [6.2, -3.5, 7.2], [0, 0, 0]);
-      addLightPanel(14, 5, 0xf7f5f0, 1.85, [0, 5.6, -8.2], [0, 0, 0]);
-    } else {
-      // Multi-panel dark obsidian studio softbox reflections for dramatic metallic gradients
-      addLightPanel(15, 5.5, 0xf0f2f4, 2.55, [-3.8, 8.8, 6.2], [0, 0, 0]);
-      addLightPanel(5.5, 13.5, 0xc6cdd2, 2.0, [9.2, 1.8, 4.6], [0, 0, 0]);
-      addLightPanel(6.5, 11.5, 0x8b969c, 1.25, [-9.6, -1.6, 3.6], [0, 0, 0]);
-      addLightPanel(16, 8, 0x30383d, 0.72, [0, -8.8, 2.2], [0, 0, 0]);
-      addLightPanel(12, 4.5, 0xdce4ea, 1.62, [0, 5.8, -8.2], [0, 0, 0]);
-    }
-
-    const renderTarget = pmrem.fromScene(envScene, 0.04);
-    disposables.forEach((d) => d.dispose());
-    pmrem.dispose();
-
-    return renderTarget.texture;
-  } catch {
-    return createCanvasStudioEquirectTexture();
-  }
 }
 
 interface OrbitalParticleData {
@@ -319,37 +260,27 @@ export function IntertwinedRingsScene({
     const container = containerRef.current;
     if (!container) return;
 
-    const iosDevice = isIOSWebKit();
+    // Capability-driven WebGL2 initialization (never downgrades Apple devices by OS name)
     const compat = createCompatibleWebGLRenderer({
       antialias: true,
       alpha: true,
-      preferHighPerformance: !iosDevice,
+      preferHighPerformance: true,
     });
     if (!compat) {
       setWebglFailed(true);
       return;
     }
-    const renderer = compat.renderer;
+    const { renderer, capabilities } = compat;
+    let activeQuality = compat.qualityProfile;
+    const qualityMonitor = new AdaptiveQualityMonitor(activeQuality.tier);
 
-    const isLowPowerDevice =
-      iosDevice ||
-      compat.isReducedQuality ||
-      (typeof navigator !== "undefined" &&
-        navigator.hardwareConcurrency !== undefined &&
-        navigator.hardwareConcurrency <= 4);
-
-    // Cap Retina DPR on iOS/iPadOS to avoid WebKit 3× FBO memory exhaustion while keeping edges razor-sharp
-    const maxDpr = iosDevice ? 1.75 : isLowPowerDevice ? 1.5 : 2;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = livePropsRef.current.activeEdition.lighting.exposure;
 
-    // Enable soft self-shadowing (lightweight PCFShadowMap on iOS Metal ANGLE for locked 60fps)
+    // Capability-driven soft self-shadowing (modern Apple Metal GPUs receive full PCFSoftShadowMap)
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = iosDevice
-      ? THREE.PCFShadowMap
-      : THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = activeQuality.shadowMapType;
 
     const canvas = renderer.domElement;
     canvas.setAttribute("role", "img");
@@ -357,15 +288,20 @@ export function IntertwinedRingsScene({
       "aria-label",
       `Interactive 3D intertwined sculpture — ${livePropsRef.current.activeEdition.name}`
     );
-    canvas.className = "block w-full h-full touch-none";
+    canvas.className = "block w-full h-full touch-none select-none";
+    canvas.style.touchAction = "none";
+    canvas.style.webkitUserSelect = "none";
+    (canvas.style as CSSStyleDeclaration & { webkitTouchCallout?: string }).webkitTouchCallout =
+      "none";
     container.appendChild(canvas);
 
     const scene = new THREE.Scene();
-    const darkEnvTexture = createStudioEnvironmentMap(renderer, "dark");
-    const lightEnvTexture = createStudioEnvironmentMap(renderer, "light");
+    let envPair = createStudioEnvironmentMapPair(renderer, capabilities);
+    let envIntensityComp = envPair.isHdrPmrem ? 1.0 : 1.48;
+    let directLightComp = envPair.isHdrPmrem ? 1.0 : activeQuality.directLightCompensation;
     let appliedTheme: "dark" | "light" = livePropsRef.current.theme;
     scene.environment =
-      appliedTheme === "light" ? lightEnvTexture : darkEnvTexture;
+      appliedTheme === "light" ? envPair.lightEnvTexture : envPair.darkEnvTexture;
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
     let baseCameraZ = 7.55;
@@ -376,17 +312,17 @@ export function IntertwinedRingsScene({
     // Exact shared Option IV CAD geometries — identical 1:1 to Blueprint 3D Wireframe & Orthographic Specs
     // Outer Ring (ZED): Ø 240 mm, t = 8 mm chamfered bar | Inner Ring (NHIC): Ø 180 mm, t = 5 mm chamfered bar
     const outerRingGeometry = createSculptedRingGeometry(OUTER_RING_SPEC, {
-      curveSegments: isLowPowerDevice ? 180 : 240,
-      profileSegments: isLowPowerDevice ? 28 : 36,
+      curveSegments: activeQuality.outerCurveSegments,
+      profileSegments: activeQuality.outerProfileSegments,
       uRepeat: 6,
     });
     const innerRingGeometry = createSculptedRingGeometry(INNER_RING_SPEC, {
-      curveSegments: isLowPowerDevice ? 160 : 216,
-      profileSegments: isLowPowerDevice ? 24 : 32,
+      curveSegments: activeQuality.innerCurveSegments,
+      profileSegments: activeQuality.innerProfileSegments,
       uRepeat: 6,
     });
     const innerHaloGeometry = createSovereignHaloGeometry(
-      isLowPowerDevice ? 140 : 192,
+      activeQuality.haloCurveSegments,
       24
     );
 
@@ -394,18 +330,30 @@ export function IntertwinedRingsScene({
     const sparkTexture = createSoftSparkTexture();
 
     const initialEd = livePropsRef.current.activeEdition;
+    const matOptions = {
+      enableIridescence: activeQuality.enableIridescence,
+      enableClearcoat: activeQuality.enableClearcoat,
+    };
     const handleA = createEvolvablePBRMaterial(
       initialEd.primaryMaterial,
-      brushedTexture
+      brushedTexture,
+      matOptions
     );
     const handleB = createEvolvablePBRMaterial(
       initialEd.secondaryMaterial,
-      brushedTexture
+      brushedTexture,
+      matOptions
     );
     const handleInner = createEvolvablePBRMaterial(
       initialEd.innerRingMaterial ?? initialEd.primaryMaterial,
-      brushedTexture
+      brushedTexture,
+      matOptions
     );
+    if (envIntensityComp !== 1.0) {
+      handleA.material.envMapIntensity *= envIntensityComp;
+      handleB.material.envMapIntensity *= envIntensityComp;
+      handleInner.material.envMapIntensity *= envIntensityComp;
+    }
 
     const sculptureGroup = new THREE.Group();
     scene.add(sculptureGroup);
@@ -432,7 +380,7 @@ export function IntertwinedRingsScene({
     sculptureGroup.add(innerRingPivot);
 
     // Orbital Metallic Embers / Crystalline Shards (strictly localized around ring curvature during evolution)
-    const particleCount = isLowPowerDevice ? 140 : 260;
+    const particleCount = activeQuality.particleCount;
     const particleData = createOrbitalParticleData(particleCount);
     const particleGeo = new THREE.BufferGeometry();
     particleGeo.setAttribute(
@@ -466,14 +414,16 @@ export function IntertwinedRingsScene({
     scene.add(rippleCoreLight);
 
     // Real-time physically-aligned dual-ring soft contact shadow projected from the actual 2 rings
-    const contactShadowRig = createRingContactShadowRig(isLowPowerDevice);
+    const contactShadowRig = createRingContactShadowRig(
+      activeQuality.contactShadowResolution
+    );
     scene.add(contactShadowRig.floorMesh);
     const shadowCaptureHidden: THREE.Object3D[] = [
       particlePoints,
       backgroundRipple.mesh,
     ];
 
-    // Studio Lighting Rig with PCFSoftShadowMap Key Light
+    // Studio Lighting Rig with Capability-Calibrated Soft Self-Shadowing Key Light
     const fillLight = new THREE.AmbientLight(
       new THREE.Color(initialEd.lighting.fillColor),
       initialEd.lighting.fillIntensity
@@ -486,7 +436,7 @@ export function IntertwinedRingsScene({
     );
     keyLight.position.set(-3.8, 5.8, 6.4);
     keyLight.castShadow = true;
-    const shadowRes = isLowPowerDevice ? 512 : 1024;
+    const shadowRes = activeQuality.shadowMapSize;
     keyLight.shadow.mapSize.set(shadowRes, shadowRes);
     keyLight.shadow.camera.near = 1.2;
     keyLight.shadow.camera.far = 16;
@@ -517,21 +467,24 @@ export function IntertwinedRingsScene({
     // Fixed-timestep Rigid-Body Hollow-Ring Physics Engine (synchronized with SCULPTURE_CAD_SPEC)
     const physics = new InterlockedSculpturePhysics(SCULPTURE_CAD_SPEC);
 
-    // Responsive sizing (keeps Ø 240 × 200 mm sculpture & circular ripple framed across all viewports)
+    // Analytical responsive sizing & pixel-budgeted Retina DPR (iPhone/iPad Portrait & Landscape + Desktop)
     const updateSize = () => {
       const width = container.clientWidth || window.innerWidth;
-      const height = container.clientHeight || window.innerHeight;
+      const height =
+        container.clientHeight ||
+        window.visualViewport?.height ||
+        window.innerHeight;
+      const optimalDpr = computeOptimalPixelRatio(
+        width,
+        height,
+        window.devicePixelRatio || 1,
+        activeQuality
+      );
+      renderer.setPixelRatio(optimalDpr);
       renderer.setSize(width, height, false);
       camera.aspect = width / Math.max(1, height);
       backgroundRipple.setAspect(camera.aspect);
-
-      if (camera.aspect < 0.65) {
-        baseCameraZ = 12.8;
-      } else if (camera.aspect < 0.95) {
-        baseCameraZ = 10.4;
-      } else {
-        baseCameraZ = 7.55;
-      }
+      baseCameraZ = computeResponsiveHeroCameraZ(camera.aspect, height, 45);
       camera.updateProjectionMatrix();
     };
 
@@ -547,6 +500,9 @@ export function IntertwinedRingsScene({
 
     const resizeObserver = new ResizeObserver(updateSize);
     resizeObserver.observe(container);
+    const onViewportResize = () => updateSize();
+    window.visualViewport?.addEventListener("resize", onViewportResize);
+    window.addEventListener("orientationchange", onViewportResize);
 
     // --- Coordinated Interaction State Machine ---
     let interactionState: SculptureInteractionState = "entrance";
@@ -583,6 +539,10 @@ export function IntertwinedRingsScene({
       if (isCinematicLocked() || livePropsRef.current.isCelebratingModalOpen) {
         return;
       }
+      // Strict single-finger grab lock so a second touch on iPad/iPhone never causes rotation jumps
+      if (activePointerId !== null && activePointerId !== e.pointerId) {
+        return;
+      }
 
       activePointerId = e.pointerId;
       lastDragX = e.clientX;
@@ -602,7 +562,9 @@ export function IntertwinedRingsScene({
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      updatePointerNdc(e.clientX, e.clientY);
+      if (e.pointerType === "mouse" || activePointerId === e.pointerId) {
+        updatePointerNdc(e.clientX, e.clientY);
+      }
 
       if (
         (interactionState !== "grabbed" && interactionState !== "dragging") ||
@@ -615,13 +577,21 @@ export function IntertwinedRingsScene({
       const dtSec = Math.max(0.004, Math.min(0.05, (now - lastDragTimestamp) / 1000));
       lastDragTimestamp = now;
 
-      const dx = e.clientX - lastDragX;
-      const dy = e.clientY - lastDragY;
+      // Clamp extreme single-frame touch delta spikes on rapid iOS swipe/lift transitions
+      const dx = THREE.MathUtils.clamp(e.clientX - lastDragX, -88, 88);
+      const dy = THREE.MathUtils.clamp(e.clientY - lastDragY, -88, 88);
       lastDragX = e.clientX;
       lastDragY = e.clientY;
 
       interactionState = "dragging";
       physics.applyDragDelta(dx, dy, dtSec);
+    };
+
+    // Prevent iOS Safari / Brave iOS swipe-back or rubber-band scroll ONLY while actively dragging the rings
+    const onActiveTouchMove = (e: TouchEvent) => {
+      if (activePointerId !== null && e.cancelable) {
+        e.preventDefault();
+      }
     };
 
     const finishDrag = (e?: PointerEvent) => {
@@ -663,6 +633,7 @@ export function IntertwinedRingsScene({
     };
 
     canvas.addEventListener("pointerdown", onPointerDown);
+    canvas.addEventListener("touchmove", onActiveTouchMove, { passive: false });
     window.addEventListener("pointermove", onPointerMove, { passive: true });
     window.addEventListener("pointerup", finishDrag);
     window.addEventListener("pointercancel", finishDrag);
@@ -732,11 +703,13 @@ export function IntertwinedRingsScene({
     }
 
     const restoreEntranceEnvIntensity = (ed: SculptureEdition) => {
-      handleA.material.envMapIntensity = ed.primaryMaterial.envMapIntensity;
-      handleB.material.envMapIntensity = ed.secondaryMaterial.envMapIntensity;
-      handleInner.material.envMapIntensity = (
-        ed.innerRingMaterial ?? ed.primaryMaterial
-      ).envMapIntensity;
+      handleA.material.envMapIntensity =
+        ed.primaryMaterial.envMapIntensity * envIntensityComp;
+      handleB.material.envMapIntensity =
+        ed.secondaryMaterial.envMapIntensity * envIntensityComp;
+      handleInner.material.envMapIntensity =
+        (ed.innerRingMaterial ?? ed.primaryMaterial).envMapIntensity *
+        envIntensityComp;
       handleA.uniforms.uRevealSweep.value = -1;
       handleB.uniforms.uRevealSweep.value = -1;
       handleInner.uniforms.uRevealSweep.value = -1;
@@ -915,12 +888,24 @@ export function IntertwinedRingsScene({
       return { intensity, sweepRad };
     };
 
+    let frameCounter = 0;
     const animate = (now: number) => {
       rafId = requestAnimationFrame(animate);
 
       const rawDt = (now - lastTimestamp) / 1000;
       lastTimestamp = now;
       const dt = Math.min(0.05, Math.max(0.001, rawDt));
+      frameCounter += 1;
+
+      // Gradual, unobtrusive runtime FPS adaptation (only steps down if sustained FPS genuinely drops)
+      const nextAdaptedTier = qualityMonitor.sample(rawDt);
+      if (nextAdaptedTier) {
+        activeQuality = buildProfileForTier(
+          nextAdaptedTier,
+          capabilities.supportsHalfFloatRT
+        );
+        updateSize();
+      }
 
       const {
         mode: activeMode,
@@ -939,7 +924,9 @@ export function IntertwinedRingsScene({
       if (desiredTheme !== appliedTheme) {
         appliedTheme = desiredTheme;
         scene.environment =
-          desiredTheme === "light" ? lightEnvTexture : darkEnvTexture;
+          desiredTheme === "light"
+            ? envPair.lightEnvTexture
+            : envPair.darkEnvTexture;
         if (!isEntranceActive && !isTimelineActive) {
           updateAtmosphereDom(
             desiredEdition.atmosphere.centerGlowHex,
@@ -1348,7 +1335,8 @@ export function IntertwinedRingsScene({
       keyLight.intensity =
         THREE.MathUtils.lerp(fromL.keyIntensity, toL.keyIntensity, envColorBlend) *
         boost *
-        eKey;
+        eKey *
+        directLightComp;
 
       tmpRimCol.set(fromL.rimColor);
       dstRimCol.set(toL.rimColor);
@@ -1356,14 +1344,16 @@ export function IntertwinedRingsScene({
       rimLight.intensity =
         THREE.MathUtils.lerp(fromL.rimIntensity, toL.rimIntensity, envColorBlend) *
         boost *
-        eRim;
+        eRim *
+        directLightComp;
 
       tmpFillCol.set(fromL.fillColor);
       dstFillCol.set(toL.fillColor);
       fillLight.color.copy(tmpFillCol).lerp(dstFillCol, envColorBlend);
       fillLight.intensity =
         THREE.MathUtils.lerp(fromL.fillIntensity, toL.fillIntensity, envColorBlend) *
-        eFill;
+        eFill *
+        directLightComp;
 
       tmpPtrCol.set(fromL.pointerLightColor);
       dstPtrCol.set(toL.pointerLightColor);
@@ -1375,13 +1365,42 @@ export function IntertwinedRingsScene({
           envColorBlend
         ) *
         boost *
-        ePtr;
+        ePtr *
+        directLightComp;
 
       renderer.toneMappingExposure = THREE.MathUtils.lerp(
         fromL.exposure,
         toL.exposure,
         envColorBlend
       );
+
+      if (envIntensityComp !== 1.0 && !entranceFrame) {
+        const targetA =
+          THREE.MathUtils.lerp(
+            fromEdition.primaryMaterial.envMapIntensity,
+            editionForMotion.primaryMaterial.envMapIntensity,
+            isSequencePlaying ? envColorBlend : 1
+          ) * envIntensityComp;
+        if (Math.abs(handleA.material.envMapIntensity - targetA) > 0.002) {
+          handleA.material.envMapIntensity = targetA;
+          handleB.material.envMapIntensity =
+            THREE.MathUtils.lerp(
+              fromEdition.secondaryMaterial.envMapIntensity,
+              editionForMotion.secondaryMaterial.envMapIntensity,
+              isSequencePlaying ? envColorBlend : 1
+            ) * envIntensityComp;
+          handleInner.material.envMapIntensity =
+            THREE.MathUtils.lerp(
+              (fromEdition.innerRingMaterial ?? fromEdition.primaryMaterial)
+                .envMapIntensity,
+              (
+                editionForMotion.innerRingMaterial ??
+                editionForMotion.primaryMaterial
+              ).envMapIntensity,
+              isSequencePlaying ? envColorBlend : 1
+            ) * envIntensityComp;
+        }
+      }
 
       const baseShadowOpacity =
         THREE.MathUtils.lerp(
@@ -1390,22 +1409,31 @@ export function IntertwinedRingsScene({
           envColorBlend
         ) * eShadow;
 
-      tmpGlowCol
-        .set(fromEdition.primaryMaterial.color)
-        .lerp(dstGlowCol.set(editionForMotion.primaryMaterial.color), envColorBlend);
-      contactShadowRig.update({
-        renderer,
-        scene,
-        sculptureGroup,
-        ringAMesh,
-        ringBMesh,
-        hiddenDuringCapture: shadowCaptureHidden,
-        theme: desiredTheme,
-        editionTintHex: `#${tmpGlowCol.getHexString()}`,
-        baseOpacity: baseShadowOpacity,
-        pointerShiftX: pointerLight.position.x,
-        pointerShiftY: pointerLight.position.y,
-      });
+      const shouldUpdateShadow =
+        activeQuality.contactShadowEveryNFrames <= 1 ||
+        frameCounter % activeQuality.contactShadowEveryNFrames === 0 ||
+        interactionState === "dragging" ||
+        isSequencePlaying ||
+        Boolean(entranceFrame);
+
+      if (shouldUpdateShadow) {
+        tmpGlowCol
+          .set(fromEdition.primaryMaterial.color)
+          .lerp(dstGlowCol.set(editionForMotion.primaryMaterial.color), envColorBlend);
+        contactShadowRig.update({
+          renderer,
+          scene,
+          sculptureGroup,
+          ringAMesh,
+          ringBMesh,
+          hiddenDuringCapture: shadowCaptureHidden,
+          theme: desiredTheme,
+          editionTintHex: `#${tmpGlowCol.getHexString()}`,
+          baseOpacity: baseShadowOpacity,
+          pointerShiftX: pointerLight.position.x,
+          pointerShiftY: pointerLight.position.y,
+        });
+      }
 
       if (dimOverlayRef.current) {
         if (entranceFrame) {
@@ -1474,6 +1502,18 @@ export function IntertwinedRingsScene({
     };
     const onWebGLContextRestored = () => {
       isContextLost = false;
+      // Rebuild PMREM studio reflection cubemaps after iOS/iPadOS tab-switch context loss
+      // so metallic rings NEVER turn dark/dull upon returning to the tab!
+      envPair.dispose();
+      envPair = createStudioEnvironmentMapPair(renderer, capabilities);
+      envIntensityComp = envPair.isHdrPmrem ? 1.0 : 1.48;
+      directLightComp = envPair.isHdrPmrem
+        ? 1.0
+        : activeQuality.directLightCompensation;
+      scene.environment =
+        appliedTheme === "light"
+          ? envPair.lightEnvTexture
+          : envPair.darkEnvTexture;
       updateSize();
       if (rafId === null && document.visibilityState !== "hidden") {
         lastTimestamp = performance.now();
@@ -1506,9 +1546,12 @@ export function IntertwinedRingsScene({
       cinematicAudio.stopActiveSequence(0.08);
       if (rafId !== null) cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
+      window.visualViewport?.removeEventListener("resize", onViewportResize);
+      window.removeEventListener("orientationchange", onViewportResize);
       canvas.removeEventListener("webglcontextlost", onWebGLContextLost);
       canvas.removeEventListener("webglcontextrestored", onWebGLContextRestored);
       canvas.removeEventListener("pointerdown", onPointerDown);
+      canvas.removeEventListener("touchmove", onActiveTouchMove);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", finishDrag);
       window.removeEventListener("pointercancel", finishDrag);
@@ -1529,8 +1572,7 @@ export function IntertwinedRingsScene({
       particleMat.dispose();
       brushedTexture.dispose();
       sparkTexture.dispose();
-      darkEnvTexture.dispose();
-      lightEnvTexture.dispose();
+      envPair.dispose();
       renderer.dispose();
 
       if (canvas.parentNode === container) {

@@ -45,10 +45,12 @@ const CAPTURE_FRAGMENT_SHADER = /* glsl */ `
     float h = max(0.0, vHeightAboveFloor);
 
     // R channel: Tight, crisp near-floor contact occlusion beneath the lowest arcs of ZED & NHIC
-    float nearContact = pow(clamp(1.0 - h / 2.25, 0.0, 1.0), 1.55);
+    float ncBase = clamp(1.0 - h / 2.25, 0.0, 1.0);
+    float nearContact = ncBase > 0.0001 ? pow(ncBase, 1.55) : 0.0;
 
     // G channel: Complete dual-ring architectural silhouette preserving both intertwined loops
-    float fullRing = pow(clamp(1.0 - h / uMaxHeight, 0.0, 1.0), 0.72);
+    float frBase = clamp(1.0 - h / uMaxHeight, 0.0, 1.0);
+    float fullRing = frBase > 0.0001 ? pow(frBase, 0.72) : 0.0;
 
     gl_FragColor = vec4(nearContact, fullRing, 0.0, 1.0);
   }
@@ -160,9 +162,9 @@ export interface RingContactShadowRig {
  *   • Warm architectural shadow tint subtly harmonized with the active metallic edition
  */
 export function createRingContactShadowRig(
-  isLowPowerDevice: boolean
+  requestedResolution = 384
 ): RingContactShadowRig {
-  const resolution = isLowPowerDevice ? 256 : 384;
+  const resolution = Math.max(128, Math.min(512, requestedResolution));
   const resScale = resolution / 256;
 
   const rtRaw = new THREE.WebGLRenderTarget(resolution, resolution, {
@@ -347,6 +349,9 @@ export function createRingContactShadowRig(
     pointerShiftX,
     pointerShiftY,
   }: RingContactShadowUpdateParams) => {
+    const gl = renderer.getContext();
+    if (!gl || gl.isContextLost()) return;
+
     // Ensure current frame matrices are up to date so shadow has ZERO 1-frame drag lag
     sculptureGroup.updateMatrixWorld(true);
 

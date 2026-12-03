@@ -108,7 +108,7 @@ export function CountdownReadout({
         }}
       >
         {isCelebration ? (
-          <div className="mt-3 sm:mt-4 countdown-digits font-extralight tracking-[0.03em] text-[var(--text-primary)] leading-none text-[clamp(2.9rem,9vw,6.25rem)] flex items-baseline justify-center">
+          <div className="mt-2.5 sm:mt-4 countdown-digits font-extralight tracking-[0.03em] text-[var(--text-primary)] leading-none text-[clamp(2.35rem,min(9vw,13.5dvh),6.25rem)] flex items-baseline justify-center">
             <SmoothPair value={countdown.paddedHours} />
             <span
               className="mx-2.5 sm:mx-5 text-[var(--text-secondary)]/75 font-extralight"
@@ -126,7 +126,7 @@ export function CountdownReadout({
             <SmoothPair value={countdown.paddedSeconds} />
           </div>
         ) : (
-          <div className="mt-3 sm:mt-4 countdown-digits font-extralight tracking-[0.025em] text-[var(--text-primary)] leading-none text-[clamp(2.15rem,7.2vw,5.15rem)] flex items-baseline justify-center">
+          <div className="mt-2.5 sm:mt-4 countdown-digits font-extralight tracking-[0.025em] text-[var(--text-primary)] leading-none text-[clamp(1.9rem,min(7.2vw,11.5dvh),5.15rem)] flex items-baseline justify-center">
             <SmoothPair value={countdown.paddedDays} />
             <span
               className="mx-1.5 sm:mx-4 text-[var(--text-secondary)]/75 font-extralight"

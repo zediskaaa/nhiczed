@@ -71,10 +71,20 @@ export interface EvolvablePBRMaterialHandle {
  * light space, metalness, roughness, clearcoat, iridescence, envMapIntensity, bumpScale,
  * micro-surface craftsmanship, and metallic center inlays).
  */
+export interface EvolvablePBRMaterialOptions {
+  /** Disables iridescence LUT lookups only on genuinely limited compatibility-tier GPUs. */
+  enableIridescence?: boolean;
+  /** Disables clearcoat dual-lobe BRDF only when explicitly needed on compatibility-tier GPUs. */
+  enableClearcoat?: boolean;
+}
+
 export function createEvolvablePBRMaterial(
   initialSpec: RingMaterialSpec,
-  bumpTexture: THREE.Texture
+  bumpTexture: THREE.Texture,
+  options: EvolvablePBRMaterialOptions = {}
 ): EvolvablePBRMaterialHandle {
+  const enableIridescence = options.enableIridescence ?? true;
+  const enableClearcoat = options.enableClearcoat ?? true;
   let prevSpecRef: RingMaterialSpec = initialSpec;
   let nextSpecRef: RingMaterialSpec = initialSpec;
 
@@ -118,14 +128,15 @@ export function createEvolvablePBRMaterial(
     metalness: 1.0,
     bumpMap: bumpTexture,
     bumpScale: initialSpec.bumpScale,
-    clearcoat: initialSpec.clearcoat,
+    clearcoat: enableClearcoat ? initialSpec.clearcoat : 0,
     clearcoatRoughness: initialSpec.clearcoatRoughness,
-    iridescence: initialSpec.iridescence,
+    iridescence: enableIridescence ? initialSpec.iridescence : 0,
     iridescenceIOR: initialSpec.iridescenceIOR,
     envMapIntensity: initialSpec.envMapIntensity,
   });
 
-  material.customProgramCacheKey = () => "nhiczed-seamless-continuous-pbr-v4";
+  material.customProgramCacheKey = () =>
+    `nhiczed-seamless-continuous-pbr-v5-${enableClearcoat ? "cc" : "nocc"}-${enableIridescence ? "ir" : "noir"}`;
 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -333,8 +344,10 @@ export function createEvolvablePBRMaterial(
 
           float sweepPos = prog * (1.0 + feather * 2.4) - feather * 1.2;
           float mask = 1.0 - quinticStep(sweepPos - feather, sweepPos + feather, spatialField);
-          float crest = exp(-pow((spatialField - sweepPos) / (feather * 0.62), 2.0));
-          float thermal = exp(-pow((spatialField - sweepPos) / (feather * 1.15), 2.0));
+          float crestDist = (spatialField - sweepPos) / (feather * 0.62);
+          float thermalDist = (spatialField - sweepPos) / (feather * 1.15);
+          float crest = exp(-(crestDist * crestDist));
+          float thermal = exp(-(thermalDist * thermalDist));
           // Fade crest smoothly at start (0) and completion (1) so emission never pops
           float endFade = smoothstep(0.0, 0.08, prog) * smoothstep(1.0, 0.9, prog);
           return vec3(mask, crest * endFade, thermal * endFade);
@@ -409,7 +422,7 @@ export function createEvolvablePBRMaterial(
 
         // Phase 2: Smooth neutral light wave accumulating along curved ribbon geometry
         if (uAccumulation > 0.001) {
-          float smoothRidge = pow(max(0.0, 1.0 - abs(sin(vSculptUv.y * 6.2831853))), 2.2);
+          float smoothRidge = pow(max(0.0001, 1.0 - abs(sin(vSculptUv.y * 6.2831853))), 2.2);
           float travelingLight = 0.5 + 0.5 * sin(loopAng * 3.0 - uTime * 5.0);
           totalEmissiveRadiance += buildupLightCol * (uAccumulation * (0.28 + smoothRidge * 0.72) * travelingLight * 0.22);
         }
@@ -427,7 +440,8 @@ export function createEvolvablePBRMaterial(
         // Phase 5 / Entrance: Refined directional grazing specular sweep
         if (uRevealSweep > -0.95 && uRevealSweep < 1.55) {
           float proj = (vSculptWorldPos.x * 0.14 + vSculptWorldPos.y * 0.14) + 0.5;
-          float band = exp(-pow((proj - uRevealSweep) / 0.14, 2.0));
+          float sweepDist = (proj - uRevealSweep) / 0.14;
+          float band = exp(-(sweepDist * sweepDist));
           totalEmissiveRadiance += impactLightCol * (band * 0.22);
         }
 
@@ -436,10 +450,11 @@ export function createEvolvablePBRMaterial(
         if (uHighlightGlow > 0.001) {
           vec3 hlViewDir = normalize(vViewPosition);
           float hlNdotV = clamp(abs(dot(normalize(normal), hlViewDir)), 0.0, 1.0);
-          float hlFresnel = pow(max(0.0, 1.0 - hlNdotV), 2.15);
+          float hlFresnel = pow(max(0.0001, 1.0 - hlNdotV), 2.15);
 
           float angDiff = atan(sin(loopAng - uHighlightSweep), cos(loopAng - uHighlightSweep));
-          float glintRibbon = exp(-pow(angDiff / 0.72, 2.0));
+          float glintDist = angDiff / 0.72;
+          float glintRibbon = exp(-(glintDist * glintDist));
 
           vec3 hlTint = mix(uNextColor, uHighlightColor, 0.74);
           float hlWeight = (0.075 + hlFresnel * 0.34 + glintRibbon * (0.14 + hlFresnel * 0.24)) * uHighlightGlow;
@@ -456,13 +471,17 @@ export function createEvolvablePBRMaterial(
   ) => {
     const k = Math.min(1, Math.max(0, t));
     material.bumpScale = THREE.MathUtils.lerp(a.bumpScale, b.bumpScale, k);
-    material.clearcoat = THREE.MathUtils.lerp(a.clearcoat, b.clearcoat, k);
+    material.clearcoat = enableClearcoat
+      ? THREE.MathUtils.lerp(a.clearcoat, b.clearcoat, k)
+      : 0;
     material.clearcoatRoughness = THREE.MathUtils.lerp(
       a.clearcoatRoughness,
       b.clearcoatRoughness,
       k
     );
-    material.iridescence = THREE.MathUtils.lerp(a.iridescence, b.iridescence, k);
+    material.iridescence = enableIridescence
+      ? THREE.MathUtils.lerp(a.iridescence, b.iridescence, k)
+      : 0;
     material.iridescenceIOR = THREE.MathUtils.lerp(
       a.iridescenceIOR,
       b.iridescenceIOR,

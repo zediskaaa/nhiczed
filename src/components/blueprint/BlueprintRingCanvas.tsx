@@ -10,8 +10,8 @@ import {
   projectSculptureOrthographic,
 } from "@/lib/sculpture-geometry";
 import {
+  computeOptimalPixelRatio,
   createCompatibleWebGLRenderer,
-  isIOSWebKit,
 } from "@/lib/webgl-compat";
 
 export type BlueprintFocusedRing = "nhic" | "zed" | null;
@@ -89,24 +89,25 @@ const BLUEPRINT_FRAGMENT_SHADER = /* glsl */ `
     float majorLine = 1.0 - min(min(majorDist.x, majorDist.y), 1.0);
 
     // 2. Holographic architectural Fresnel rim luminescence
-    float fresnelSoft = pow(max(0.0, 1.0 - ndotv), 1.95);
-    float fresnelCrisp = pow(max(0.0, 1.0 - ndotv), 4.1);
+    float fresnelSoft = pow(max(0.0001, 1.0 - ndotv), 1.95);
+    float fresnelCrisp = pow(max(0.0001, 1.0 - ndotv), 4.1);
 
     // 3. Directional blueprint studio crests
     vec3 L1 = normalize(vec3(-0.62, 0.72, 0.65));
     vec3 L2 = normalize(vec3(-0.52, -0.68, 0.56));
     vec3 L3 = normalize(vec3(0.76, 0.16, 0.52));
 
-    float crest1 = pow(max(0.0, dot(N, normalize(L1 + V))), 12.0);
-    float crest2 = pow(max(0.0, dot(N, normalize(L2 + V))), 10.0);
-    float crest3 = pow(max(0.0, dot(N, normalize(L3 + V))), 14.0);
+    float crest1 = pow(max(0.0001, dot(N, normalize(L1 + V))), 12.0);
+    float crest2 = pow(max(0.0001, dot(N, normalize(L2 + V))), 10.0);
+    float crest3 = pow(max(0.0001, dot(N, normalize(L3 + V))), 14.0);
     float studioCrest = crest1 * 0.92 + crest2 * 0.58 + crest3 * 0.36;
 
     // 4. Restrained periodic grazing light sweep across the sculpture
     float sweepCycle = mod(uTime * 0.135, 1.0);
     float sweepCenter = -2.2 + sweepCycle * 4.8;
     float diagCoord = vWorldPos.x * 0.62 + vWorldPos.y * 0.52;
-    float sweepGlow = exp(-pow((diagCoord - sweepCenter) / 0.52, 2.0)) * 0.28;
+    float sweepDelta = (diagCoord - sweepCenter) / 0.52;
+    float sweepGlow = exp(-(sweepDelta * sweepDelta)) * 0.28;
 
     float isFront = step(0.0, uPassSign);
 
@@ -202,7 +203,6 @@ export function BlueprintRingCanvas({
     const container = containerRef.current;
     if (!container) return;
 
-    const iosDevice = isIOSWebKit();
     const compat = createCompatibleWebGLRenderer({
       antialias: true,
       alpha: true,
@@ -212,10 +212,7 @@ export function BlueprintRingCanvas({
       setWebglFallback(true);
       return;
     }
-    const renderer = compat.renderer;
-
-    const dpr = Math.min(window.devicePixelRatio || 1, iosDevice ? 1.75 : 2);
-    renderer.setPixelRatio(dpr);
+    const { renderer, qualityProfile } = compat;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setClearColor(0x000000, 0);
 
@@ -243,13 +240,13 @@ export function BlueprintRingCanvas({
     // Exact shared Option IV CAD geometries — 1:1 twin of the Hero 3D PBR sculpture!
     // Outer Ring = ZED (Ø 240 mm, t = 8 mm) | Inner Ring = NHIC (Ø 180 mm, t = 5 mm)
     const outerGeo = createSculptedRingGeometry(OUTER_RING_SPEC, {
-      curveSegments: 160,
-      profileSegments: 28,
+      curveSegments: Math.min(180, qualityProfile.outerCurveSegments),
+      profileSegments: Math.min(28, qualityProfile.outerProfileSegments),
       uRepeat: 1,
     });
     const innerGeo = createSculptedRingGeometry(INNER_RING_SPEC, {
-      curveSegments: 144,
-      profileSegments: 24,
+      curveSegments: Math.min(160, qualityProfile.innerCurveSegments),
+      profileSegments: Math.min(24, qualityProfile.innerProfileSegments),
       uRepeat: 1,
     });
 
@@ -423,6 +420,13 @@ export function BlueprintRingCanvas({
     const updateSize = () => {
       const w = container.clientWidth || 520;
       const h = container.clientHeight || 420;
+      const dpr = computeOptimalPixelRatio(
+        w,
+        h,
+        window.devicePixelRatio || 1,
+        qualityProfile
+      );
+      renderer.setPixelRatio(dpr);
       renderer.setSize(w, h, false);
       camera.aspect = w / Math.max(1, h);
       camera.position.z =

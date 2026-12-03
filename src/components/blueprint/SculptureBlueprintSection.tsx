@@ -218,7 +218,7 @@ export function SculptureBlueprintSection({
       role="region"
       aria-labelledby="blueprint-section-title"
       aria-hidden={!isOpen}
-      className={`${pal.surfaceClass} fixed inset-0 z-30 w-full h-[100dvh] overflow-y-auto lg:overflow-hidden flex flex-col will-change-transform ${
+      className={`${pal.surfaceClass} fixed inset-0 z-30 w-full h-[100dvh] overflow-y-auto overscroll-y-contain xl:overflow-hidden flex flex-col will-change-transform ${
         isOpen ? "pointer-events-auto" : "pointer-events-none bp-paused"
       }`}
       style={{
@@ -244,7 +244,7 @@ export function SculptureBlueprintSection({
         style={{ background: pal.vignette }}
       />
 
-      <div className="relative z-10 w-full flex-1 min-h-0 max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-10 pt-8 sm:pt-10 pb-[max(2rem,env(safe-area-inset-bottom))] lg:py-5 xl:py-6 flex flex-col justify-between">
+      <div className="relative z-10 w-full flex-1 min-h-0 max-w-[1400px] mx-auto pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] sm:px-8 lg:px-10 pt-[max(1.75rem,env(safe-area-inset-top))] sm:pt-8 pb-[max(2rem,env(safe-area-inset-bottom))] lg:py-5 xl:py-6 flex flex-col justify-between">
         {/* ================= TOP ARCHITECTURAL TITLE HEADER ================= */}
         <header
           className="shrink-0 flex flex-wrap items-center justify-between gap-3 pb-4 lg:pb-3"
@@ -274,7 +274,7 @@ export function SculptureBlueprintSection({
               tabIndex={isOpen ? 0 : -1}
               onClick={handleReturnToRings}
               aria-label="Back to the 3D Intertwined Rings"
-              className="group inline-flex items-center gap-1.5 min-h-[36px] px-1 text-[10px] font-light uppercase tracking-[0.26em] transition-opacity duration-300 opacity-80 hover:opacity-100 cursor-pointer rounded-sm"
+              className="group inline-flex items-center gap-1.5 min-h-[44px] px-1 text-[10px] font-light uppercase tracking-[0.26em] transition-opacity duration-300 opacity-80 hover:opacity-100 cursor-pointer rounded-sm"
               style={{ color: pal.subHeading }}
             >
               <CaretUp

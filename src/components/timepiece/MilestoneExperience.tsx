@@ -798,7 +798,7 @@ export function MilestoneExperience() {
       ) : null}
 
       {/* Minimalist Upper-Left Interactive Wordmark (NHIC -> Inner Ring, ZED -> Outer Ring, & -> both) */}
-      <header className="pointer-events-none relative z-10 w-full px-7 pt-6 sm:px-12 sm:pt-9 flex items-center justify-between">
+      <header className="pointer-events-none relative z-10 w-full pl-[max(1.75rem,env(safe-area-inset-left))] pr-[max(1.75rem,env(safe-area-inset-right))] pt-[max(1.5rem,env(safe-area-inset-top))] sm:pl-[max(3rem,env(safe-area-inset-left))] sm:pr-[max(3rem,env(safe-area-inset-right))] sm:pt-[max(2.25rem,env(safe-area-inset-top))] flex items-center justify-between">
         <h1
           ref={wordmarkRef}
           tabIndex={-1}
@@ -935,14 +935,14 @@ export function MilestoneExperience() {
       {/* Centered Floating Countdown & Translucent Celebrate CTA — 100% Hidden During Guess/Evolution/Celebration */}
       <main
         aria-hidden={isCinematicHudHidden}
-        className={`pointer-events-none relative z-10 flex-1 flex flex-col items-center justify-center px-6 pb-12 sm:pb-16 transition-opacity duration-500 ${
+        className={`pointer-events-none relative z-10 flex-1 flex flex-col items-center justify-center px-[max(1.5rem,env(safe-area-inset-left))] pb-6 sm:pb-12 md:pb-16 transition-opacity duration-500 ${
           !isHydrated ? "opacity-0" : "opacity-100"
         }`}
         style={{
           visibility: isHudVisibilityRemoved ? "hidden" : "visible",
         }}
       >
-        <div className="flex flex-col items-center mt-6 sm:mt-8">
+        <div className="flex flex-col items-center mt-2 sm:mt-6 md:mt-8">
           <CountdownReadout
             mode={snapshot.mode}
             milestone={snapshot.milestone}
@@ -955,7 +955,7 @@ export function MilestoneExperience() {
               isCinematicHudHidden || isReplaySequenceRunning
                 ? "pointer-events-none"
                 : "pointer-events-auto"
-            } mt-9 sm:mt-12 will-change-[opacity,transform,filter]`}
+            } mt-5 sm:mt-9 md:mt-12 will-change-[opacity,transform,filter]`}
             style={{
               transitionProperty: "opacity, transform, filter",
               transitionDuration: isCinematicHudHidden ? "360ms" : "700ms",

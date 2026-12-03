@@ -447,7 +447,7 @@ class CinematicSoundEngine {
       }
     }
     if (this.ctx.state !== "running") {
-      void this.ctx.resume();
+      void this.ctx.resume().catch(() => {});
     }
 
     this.stopActiveSequence(0.12);
@@ -875,7 +875,7 @@ class CinematicSoundEngine {
       }
     }
     if (this.ctx.state !== "running") {
-      void this.ctx.resume();
+      void this.ctx.resume().catch(() => {});
     }
 
     const ctx = this.ctx;
@@ -936,7 +936,7 @@ class CinematicSoundEngine {
       }
     }
     if (this.ctx.state !== "running") {
-      void this.ctx.resume();
+      void this.ctx.resume().catch(() => {});
     }
 
     const ctx = this.ctx;
@@ -1119,7 +1119,7 @@ class CinematicSoundEngine {
       }
     }
     if (this.ctx.state !== "running") {
-      void this.ctx.resume();
+      void this.ctx.resume().catch(() => {});
     }
 
     const ctx = this.ctx;

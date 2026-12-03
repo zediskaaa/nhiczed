@@ -19,6 +19,7 @@ import {
   InterlockedSculpturePhysics,
   type SculptureInteractionState,
 } from "@/lib/sculpture-physics";
+import { computeResponsiveHeroCameraZ } from "@/lib/webgl-compat";
 
 interface SculptureCanvas2DFallbackProps {
   theme?: "dark" | "light";
@@ -197,6 +198,7 @@ export function SculptureCanvas2DFallback({
       if (e.button !== 0 && e.pointerType === "mouse") return;
       cinematicAudio.unlock();
       if (propsRef.current.isCelebratingModalOpen) return;
+      if (activePointerId !== null && activePointerId !== e.pointerId) return;
       activePointerId = e.pointerId;
       lastX = e.clientX;
       lastY = e.clientY;
@@ -213,7 +215,11 @@ export function SculptureCanvas2DFallback({
 
     const onPointerMove = (e: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
+      if (
+        (e.pointerType === "mouse" || activePointerId === e.pointerId) &&
+        rect.width > 0 &&
+        rect.height > 0
+      ) {
         pointerNdc.x = THREE.MathUtils.clamp(
           ((e.clientX - rect.left) / rect.width) * 2 - 1,
           -1,
@@ -234,12 +240,18 @@ export function SculptureCanvas2DFallback({
       const now = performance.now();
       const dtSec = Math.max(0.004, Math.min(0.05, (now - lastDragTime) / 1000));
       lastDragTime = now;
-      const dx = e.clientX - lastX;
-      const dy = e.clientY - lastY;
+      const dx = THREE.MathUtils.clamp(e.clientX - lastX, -88, 88);
+      const dy = THREE.MathUtils.clamp(e.clientY - lastY, -88, 88);
       lastX = e.clientX;
       lastY = e.clientY;
       interactionState = "dragging";
       physics.applyDragDelta(dx, dy, dtSec);
+    };
+
+    const onActiveTouchMove = (e: TouchEvent) => {
+      if (activePointerId !== null && e.cancelable) {
+        e.preventDefault();
+      }
     };
 
     const finishDrag = (e?: PointerEvent) => {
@@ -260,9 +272,12 @@ export function SculptureCanvas2DFallback({
     };
 
     canvas.addEventListener("pointerdown", onPointerDown);
+    canvas.addEventListener("touchmove", onActiveTouchMove, { passive: false });
     window.addEventListener("pointermove", onPointerMove, { passive: true });
     window.addEventListener("pointerup", finishDrag);
     window.addEventListener("pointercancel", finishDrag);
+    window.visualViewport?.addEventListener("resize", updateSize);
+    window.addEventListener("orientationchange", updateSize);
 
     // Reusable 3D math scratch objects (zero per-frame GC churn)
     const groupMat = new THREE.Matrix4();
@@ -446,9 +461,12 @@ export function SculptureCanvas2DFallback({
 
       const parent = canvas.parentElement;
       const w = parent?.clientWidth || window.innerWidth;
-      const h = parent?.clientHeight || window.innerHeight;
+      const h =
+        parent?.clientHeight ||
+        window.visualViewport?.height ||
+        window.innerHeight;
       const aspect = w / Math.max(1, h);
-      const camZ = aspect < 0.65 ? 12.8 : aspect < 0.95 ? 10.4 : 7.55;
+      const camZ = computeResponsiveHeroCameraZ(aspect, h, 45);
       const focal = (h * 0.5) / Math.tan(THREE.MathUtils.degToRad(45 * 0.5));
 
       // Smoothly lerp material colors on edition change
@@ -762,7 +780,10 @@ export function SculptureCanvas2DFallback({
       clearTimeout(doneTimer);
       if (rafId !== null) cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
+      window.visualViewport?.removeEventListener("resize", updateSize);
+      window.removeEventListener("orientationchange", updateSize);
       canvas.removeEventListener("pointerdown", onPointerDown);
+      canvas.removeEventListener("touchmove", onActiveTouchMove);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", finishDrag);
       window.removeEventListener("pointercancel", finishDrag);

@@ -99,8 +99,8 @@ const BACKGROUND_RIPPLE_FRAGMENT_SHADER = /* glsl */ `
     float dist = length(radialPos);
     if (dist > 0.86) discard;
 
-    vec2 dir = dist > 0.0001 ? radialPos / dist : vec2(0.0);
-    float angle = atan(dir.y, dir.x);
+    vec2 dir = dist > 0.0001 ? radialPos / dist : vec2(1.0, 0.0);
+    float angle = dist > 0.0001 ? atan(dir.y, dir.x) : 0.0;
 
     // Subtle organic atmospheric flow (clean optical pressure shimmer, zero wrinkles)
     float flow =
@@ -109,7 +109,7 @@ const BACKGROUND_RIPPLE_FRAGMENT_SHADER = /* glsl */ `
       0.2 * cos(angle * 5.0 + uTime * 1.2 - dist * 3.0);
 
     // --- Wave 1: Primary Clean Environmental Optical Pressure Wave ---
-    float exp1 = 1.0 - pow(1.0 - p, 2.35);
+    float exp1 = 1.0 - pow(max(0.0001, 1.0 - p), 2.35);
     float r1 = 0.14 + exp1 * 0.64;
     float w1 = 0.044 + exp1 * 0.026;
     float env1 = smoothstep(0.0, 0.08, p) * (1.0 - smoothstep(0.44, 0.99, p));
@@ -117,20 +117,24 @@ const BACKGROUND_RIPPLE_FRAGMENT_SHADER = /* glsl */ `
     float d1 = dist - r1;
     // Asymmetric acoustic/optical profile: sharp bright outer front + silky compressed inner wake
     float w1Asym = d1 > 0.0 ? w1 * 0.48 : w1 * 1.45;
-    float band1 = exp(-pow(d1 / max(0.004, w1Asym), 2.0)) * env1;
-    float crispRim1 = exp(-pow((d1 - w1 * 0.08) / max(0.003, w1 * 0.22), 2.0)) * env1;
+    float q1 = d1 / max(0.004, w1Asym);
+    float q1Rim = (d1 - w1 * 0.08) / max(0.003, w1 * 0.22);
+    float band1 = exp(-(q1 * q1)) * env1;
+    float crispRim1 = exp(-(q1Rim * q1Rim)) * env1;
 
     // --- Wave 2: Restrained Slower Secondary Harmonic Echo ---
     float p2 = clamp((p - 0.16) / 0.84, 0.0, 1.0);
-    float exp2 = 1.0 - pow(1.0 - p2, 2.0);
+    float exp2 = 1.0 - (1.0 - p2) * (1.0 - p2);
     float r2 = 0.11 + exp2 * 0.48;
     float w2 = 0.032 + exp2 * 0.018;
     float env2 = smoothstep(0.0, 0.12, p2) * (1.0 - smoothstep(0.40, 0.96, p2)) * 0.48;
 
     float d2 = dist - r2;
     float w2Asym = d2 > 0.0 ? w2 * 0.52 : w2 * 1.4;
-    float band2 = exp(-pow(d2 / max(0.004, w2Asym), 2.0)) * env2;
-    float crispRim2 = exp(-pow((d2 - w2 * 0.06) / max(0.003, w2 * 0.24), 2.0)) * env2;
+    float q2 = d2 / max(0.004, w2Asym);
+    float q2Rim = (d2 - w2 * 0.06) / max(0.003, w2 * 0.24);
+    float band2 = exp(-(q2 * q2)) * env2;
+    float crispRim2 = exp(-(q2Rim * q2Rim)) * env2;
 
     // Subtle compressed studio haze gently glowing between Wave 2 and Wave 1
     float interWave =
