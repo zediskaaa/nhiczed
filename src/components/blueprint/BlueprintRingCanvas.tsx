@@ -225,7 +225,7 @@ export function BlueprintRingCanvas({
     canvas.className = "block w-full h-full";
     canvas.setAttribute(
       "aria-label",
-      "3D blueprint wireframe rendering of the intertwined ZED outer ring (Ø 240 mm, t = 8 mm) and NHIC inner ring (Ø 180 mm, t = 5 mm) flowing continuously clockwise"
+      "3D blueprint wireframe rendering of the intertwined ZED outer ring (Ø 240 mm, t = 8 mm) and NHIC inner ring (Ø 180 mm, t = 5 mm) moving in counter-rotating dual orbits"
     );
     container.appendChild(canvas);
 

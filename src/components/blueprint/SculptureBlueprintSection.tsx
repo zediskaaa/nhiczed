@@ -57,7 +57,7 @@ export function SculptureBlueprintSection({
   onBackToRings,
 }: SculptureBlueprintSectionProps) {
   const isLight = theme === "light";
-  const sectionRef = useRef<HTMLElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const backButtonRef = useRef<HTMLButtonElement>(null);
   const outerLeaderRef = useRef<SVGPolylineElement>(null);
   const outerDotRef = useRef<SVGCircleElement>(null);
@@ -74,8 +74,8 @@ export function SculptureBlueprintSection({
   useEffect(() => {
     if (isOpen) {
       setIsFullyHidden(false);
-      if (sectionRef.current) {
-        sectionRef.current.scrollTop = 0;
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = 0;
       }
       const focusTimer = setTimeout(() => {
         backButtonRef.current?.focus({ preventScroll: true });
@@ -153,10 +153,7 @@ export function SculptureBlueprintSection({
 
   const pal = isLight
     ? {
-        surfaceClass: "blueprint-surface-light",
         borderTop: "rgba(22, 68, 134, 0.16)",
-        vignette:
-          "radial-gradient(ellipse 84% 80% at 50% 48%, rgba(255, 255, 255, 0) 56%, rgba(190, 206, 226, 0.44) 100%)",
         heading: "#0E2952",
         subHeading: "#274D84",
         body: "#304C74",
@@ -165,7 +162,7 @@ export function SculptureBlueprintSection({
         divider: "rgba(24, 70, 136, 0.18)",
         dividerSoft: "rgba(24, 70, 136, 0.14)",
         aura:
-          "radial-gradient(circle at 48% 48%, rgba(74, 134, 222, 0.16) 0%, rgba(114, 166, 236, 0.08) 48%, rgba(238, 243, 249, 0) 76%)",
+          "radial-gradient(circle at 48% 48%, rgba(74, 134, 222, 0.15) 0%, rgba(114, 166, 236, 0.07) 42%, rgba(238, 243, 249, 0) 72%)",
         svgGuide: "#4776B5",
         svgArrow: "#18468B",
         svgLeader: "#19488F",
@@ -182,10 +179,7 @@ export function SculptureBlueprintSection({
           "linear-gradient(105deg, rgba(38,94,174,0) 0%, rgba(38,94,174,0.08) 50%, rgba(38,94,174,0) 100%)",
       }
     : {
-        surfaceClass: "blueprint-surface",
         borderTop: "rgba(132, 194, 255, 0.2)",
-        vignette:
-          "radial-gradient(ellipse 84% 80% at 50% 48%, rgba(8, 28, 66, 0) 56%, rgba(2, 8, 20, 0.62) 100%)",
         heading: "#EFF8FF",
         subHeading: "#D8ECFF",
         body: "rgba(183, 210, 238, 0.9)",
@@ -194,7 +188,7 @@ export function SculptureBlueprintSection({
         divider: "rgba(138, 196, 255, 0.22)",
         dividerSoft: "rgba(138, 196, 255, 0.16)",
         aura:
-          "radial-gradient(circle at 48% 48%, rgba(84, 162, 255, 0.28) 0%, rgba(34, 96, 198, 0.14) 48%, rgba(5, 17, 38, 0) 76%)",
+          "radial-gradient(circle at 48% 48%, rgba(84, 162, 255, 0.24) 0%, rgba(34, 96, 198, 0.11) 42%, rgba(5, 17, 38, 0) 72%)",
         svgGuide: "#7EB4EC",
         svgArrow: "#D8EEFF",
         svgLeader: "#D6ECFF",
@@ -213,19 +207,21 @@ export function SculptureBlueprintSection({
 
   return (
     <section
-      ref={sectionRef}
       id="concept-blueprint"
       role="region"
       aria-labelledby="blueprint-section-title"
       aria-hidden={!isOpen}
-      className={`${pal.surfaceClass} fixed inset-0 z-30 w-full h-[100dvh] overflow-y-auto overscroll-y-contain xl:overflow-hidden flex flex-col will-change-transform ${
+      className={`fixed inset-0 z-30 w-full h-[100dvh] overflow-hidden flex flex-col will-change-transform ${
         isOpen ? "pointer-events-auto" : "pointer-events-none bp-paused"
       }`}
       style={{
+        backgroundColor: isLight ? "#EEF3F9" : "#051126",
         borderTop: `1px solid ${pal.borderTop}`,
         color: pal.heading,
-        transitionProperty: "transform, opacity, background-color, color",
-        transitionDuration: "860ms, 520ms, 480ms, 380ms",
+        // Strictly composite-only transform/opacity transitions on the sheet wrapper
+        // (avoids Chromium CompositeBGColorAnimation tile-dropping on mobile GPUs!)
+        transitionProperty: "transform, opacity",
+        transitionDuration: "860ms, 520ms",
         transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
         transform: isOpen ? "translate3d(0, 0, 0)" : "translate3d(0, 100%, 0)",
         opacity: isOpen ? 1 : 0.96,
@@ -237,14 +233,44 @@ export function SculptureBlueprintSection({
           : "none",
       }}
     >
-      {/* Restrained vignette framing the architectural sheet */}
+      {/* Permanent Opaque Dark Navy Blueprint Surface (base layer — never turns transparent) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0"
-        style={{ background: pal.vignette }}
-      />
+        className="blueprint-surface pointer-events-none absolute inset-0"
+      >
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(ellipse 84% 80% at 50% 48%, rgba(8, 28, 66, 0) 56%, rgba(2, 8, 20, 0.62) 100%)",
+          }}
+        />
+      </div>
 
-      <div className="relative z-10 w-full flex-1 min-h-0 max-w-[1400px] mx-auto pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] sm:px-8 lg:px-10 pt-[max(1.75rem,env(safe-area-inset-top))] sm:pt-8 pb-[max(2rem,env(safe-area-inset-bottom))] lg:py-5 xl:py-6 flex flex-col justify-between">
+      {/* Pre-Painted Daylight Porcelain Whiteprint Surface (pure GPU opacity crossfade) */}
+      <div
+        aria-hidden="true"
+        className="blueprint-surface-light pointer-events-none absolute inset-0"
+        style={{
+          opacity: isLight ? 1 : 0,
+          transition: "opacity 360ms cubic-bezier(0.22, 1, 0.36, 1)",
+        }}
+      >
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(ellipse 84% 80% at 50% 48%, rgba(255, 255, 255, 0) 56%, rgba(190, 206, 226, 0.44) 100%)",
+          }}
+        />
+      </div>
+
+      {/* Independent Scrollable Content Viewport (isolated from static background layers) */}
+      <div
+        ref={scrollContainerRef}
+        className="relative z-10 w-full flex-1 min-h-0 overflow-y-auto overscroll-y-contain xl:overflow-hidden"
+      >
+        <div className="w-full min-h-full xl:h-full max-w-[1400px] mx-auto pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] sm:px-8 lg:px-10 pt-[max(1.75rem,env(safe-area-inset-top))] sm:pt-8 pb-[max(2rem,env(safe-area-inset-bottom))] lg:py-5 xl:py-6 flex flex-col justify-between">
         {/* ================= TOP ARCHITECTURAL TITLE HEADER ================= */}
         <header
           className="shrink-0 flex flex-wrap items-center justify-between gap-3 pb-4 lg:pb-3"
@@ -374,7 +400,7 @@ export function SculptureBlueprintSection({
             <div className="relative w-full max-w-[460px] lg:max-w-[min(510px,52dvh)] xl:max-w-[min(550px,55dvh)] aspect-[1.22/1]">
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-[8%] rounded-full blur-3xl animate-blueprint-breathe"
+                className="pointer-events-none absolute inset-[2%] rounded-full animate-blueprint-breathe"
                 style={{ background: pal.aura }}
               />
 
@@ -907,6 +933,7 @@ export function SculptureBlueprintSection({
 
           <BlueprintEmblemMark theme={theme} />
         </footer>
+        </div>
       </div>
     </section>
   );

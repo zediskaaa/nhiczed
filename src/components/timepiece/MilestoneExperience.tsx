@@ -788,6 +788,19 @@ export function MilestoneExperience() {
     isEvolutionActive ||
     isModalOpen;
   const [isHudVisibilityRemoved, setIsHudVisibilityRemoved] = useState(true);
+  const [isHeroCoveredByConcept, setIsHeroCoveredByConcept] = useState(false);
+
+  // Completely hide the underlying Hero WebGL layer once Concept finishes sliding into place
+  // so mobile GPU compositors never bleed Hero frames through during Concept theme transitions.
+  useEffect(() => {
+    if (isConceptOpen) {
+      const coverTimer = setTimeout(() => {
+        setIsHeroCoveredByConcept(true);
+      }, 860);
+      return () => clearTimeout(coverTimer);
+    }
+    setIsHeroCoveredByConcept(false);
+  }, [isConceptOpen]);
 
   useEffect(() => {
     if (isCinematicHudHidden) {
@@ -848,7 +861,8 @@ export function MilestoneExperience() {
           transform: isConceptOpen
             ? "translate3d(0, -8%, 0) scale(0.965)"
             : "translate3d(0, 0, 0) scale(1)",
-          opacity: isConceptOpen ? 0.32 : 1,
+          opacity: isConceptOpen ? 0 : 1,
+          visibility: isHeroCoveredByConcept ? "hidden" : "visible",
         }}
       >
       {/* Interactive Full-Viewport 3D Kinetic Sculpture (mounts post-hydration so Frame 0 opens on exact authoritative edition) */}
