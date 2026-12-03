@@ -608,7 +608,7 @@ export function MotionFlowDiagram() {
           Continuous Flow
         </p>
         <p className="mt-1 text-[8.5px] font-light uppercase tracking-[0.18em] text-[#7DA6D4]">
-          Interconnect &nbsp;&middot;&nbsp; Support &nbsp;&middot;&nbsp; Grow
+          Lead &nbsp;&middot;&nbsp; Protect &nbsp;&middot;&nbsp; Grow
         </p>
       </div>
     </div>
@@ -623,10 +623,10 @@ export function CrossSectionDetailDiagram() {
   return (
     <div className="flex flex-col items-center w-full">
       <svg
-        viewBox="0 0 215 144"
-        className="w-full max-w-[180px] xl:max-w-[205px] h-auto overflow-visible"
+        viewBox="0 0 232 144"
+        className="w-full max-w-[196px] xl:max-w-[220px] h-auto overflow-visible"
         role="img"
-        aria-label="Cross-section profile detail Section A-A: Outer Ring thickness 8 millimeters, Inner Ring thickness 5 millimeters"
+        aria-label="Cross-section profile detail Section A-A: ZED Outer Frame thickness 8 millimeters, NHIC Inner Core thickness 5 millimeters"
       >
         <defs>
           <filter id="bpSectionGlow" x="-25%" y="-25%" width="150%" height="150%">
@@ -697,13 +697,23 @@ export function CrossSectionDetailDiagram() {
         <circle cx="148" cy="59" r="1.2" fill="#DDF0FF" />
         <text
           x="160"
-          y="48"
+          y="44"
           fill="#D4EAFE"
           fontSize="9.5"
           letterSpacing="0.06em"
           fontWeight="300"
         >
           t = 8 mm
+        </text>
+        <text
+          x="160"
+          y="55"
+          fill="#7CA9D8"
+          fontSize="6.4"
+          letterSpacing="0.14em"
+          fontWeight="400"
+        >
+          ZED · OUTER FRAME
         </text>
 
         {/* ================= LOWER SECTION: INNER RING (t = 5 mm) ================= */}
@@ -737,13 +747,23 @@ export function CrossSectionDetailDiagram() {
         <circle cx="148" cy="114" r="1.2" fill="#DDF0FF" />
         <text
           x="160"
-          y="108"
+          y="104"
           fill="#D4EAFE"
           fontSize="9.5"
           letterSpacing="0.06em"
           fontWeight="300"
         >
           t = 5 mm
+        </text>
+        <text
+          x="160"
+          y="115"
+          fill="#7CA9D8"
+          fontSize="6.4"
+          letterSpacing="0.14em"
+          fontWeight="400"
+        >
+          NHIC · INNER CORE
         </text>
       </svg>
 

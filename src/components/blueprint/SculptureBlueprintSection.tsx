@@ -230,9 +230,9 @@ export function SculptureBlueprintSection({
             </h2>
 
             <p className="mt-4 lg:mt-4 text-[12.5px] xl:text-[13px] font-light leading-[1.66] text-[#B7D2EE]/88 max-w-[280px]">
-              A unified sculpture of two interlocking rings, with ZED embracing
-              NHIC within, moving in continuous orbital flow to express support,
-              balance, and shared growth.
+              Two interlocking rings shaped in purposeful contrast. ZED forms
+              the stronger outer ring that leads and protects, holding space for
+              NHIC at the heart of their shared orbit.
             </p>
           </div>
 
@@ -422,7 +422,7 @@ export function SculptureBlueprintSection({
               <button
                 type="button"
                 aria-pressed={pinnedRing === "zed"}
-                aria-label="Highlight Outer Ring: ZED, presence, support, and stability"
+                aria-label="Highlight Outer Ring: ZED, leads with direction, strength, and quiet protection"
                 onClick={() => togglePin("zed")}
                 onMouseEnter={() => setHoveredRing("zed")}
                 onMouseLeave={() => setHoveredRing(null)}
@@ -454,7 +454,7 @@ export function SculptureBlueprintSection({
               <button
                 type="button"
                 aria-pressed={pinnedRing === "nhic"}
-                aria-label="Highlight Inner Ring: NHIC, perspective, growth, and identity"
+                aria-label="Highlight Inner Ring: NHIC, brings warmth, clarity, and steady assurance within"
                 onClick={() => togglePin("nhic")}
                 onMouseEnter={() => setHoveredRing("nhic")}
                 onMouseLeave={() => setHoveredRing(null)}
@@ -516,7 +516,7 @@ export function SculptureBlueprintSection({
                   Outer Ring <span className="mx-1 text-[#7FB5EC]/75">&middot;</span> ZED
                 </p>
                 <p className="mt-1 text-[12px] xl:text-[12.5px] font-light leading-[1.55] text-[#A8C7E8]">
-                  Symbolizes presence, support, and stability.
+                  Leads with direction, strength, and quiet protection.
                 </p>
               </div>
             </button>
@@ -546,17 +546,16 @@ export function SculptureBlueprintSection({
                   Inner Ring <span className="mx-1 text-[#7FB5EC]/75">&middot;</span> NHIC
                 </p>
                 <p className="mt-1 text-[12px] xl:text-[12.5px] font-light leading-[1.55] text-[#A8C7E8]">
-                  Symbolizes perspective, growth, and identity.
+                  Brings warmth, clarity, and steady assurance within.
                 </p>
               </div>
             </button>
 
             {/* Together Synthesis */}
             <p className="pt-3.5 xl:pt-4 text-[12px] xl:text-[12.5px] font-light leading-[1.64] text-[#B8D3EF]/90">
-              Together, the two rings move in a continuous, interconnected orbit
-              where ZED&rsquo;s steady support creates space to grow, and
-              NHIC&rsquo;s evolving perspective brings renewed balance,
-              strength, and shared identity.
+              Interlocked as one inseparable form, ZED sets the direction and
+              shields the journey while NHIC anchors it with assurance, uniting
+              strength and peace in one continuous orbit.
             </p>
           </div>
         </div>
