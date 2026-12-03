@@ -151,8 +151,9 @@ export function MilestoneExperience() {
     meta.content = themeColor;
   }, [theme]);
 
-  // Global iOS / iPadOS Web Audio unlock: wakes AVAudioSession on the very first
-  // touch or tap anywhere on the page, and re-arms after switching back from another app.
+  // Global iOS / iPadOS Web Audio unlock: Apple WebKit strictly honors `touchend` & `click`
+  // (not only `touchstart`/`pointerdown`) to switch AVAudioSession into Playback mode and
+  // resume interrupted contexts after switching tabs or unlocking the device.
   useEffect(() => {
     const unlockOnGesture = () => {
       cinematicAudio.unlock();
@@ -163,11 +164,13 @@ export function MilestoneExperience() {
       }
     };
 
-    window.addEventListener("touchstart", unlockOnGesture, { passive: true });
+    window.addEventListener("touchend", unlockOnGesture, { passive: true });
+    window.addEventListener("click", unlockOnGesture, { passive: true });
     window.addEventListener("pointerdown", unlockOnGesture, { passive: true });
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
-      window.removeEventListener("touchstart", unlockOnGesture);
+      window.removeEventListener("touchend", unlockOnGesture);
+      window.removeEventListener("click", unlockOnGesture);
       window.removeEventListener("pointerdown", unlockOnGesture);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };

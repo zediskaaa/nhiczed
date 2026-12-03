@@ -158,6 +158,13 @@ export interface EvolutionAudioSchedule {
 
 const MUTE_STORAGE_KEY = "nhiczed:v1:audio-muted";
 
+// Minimal valid 44-byte header + 160-sample silent 8kHz 8-bit mono PCM WAV (~20ms).
+// Playing this once inside a direct user touchend/click gesture switches iOS Safari &
+// Brave/Chrome WKWebView from AVAudioSessionCategoryAmbient (muted by side Silent switch)
+// into AVAudioSessionCategoryPlayback so Web Audio plays audibly like YouTube/Spotify.
+const SILENT_IOS_PLAYBACK_WAV_DATA_URI =
+  "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+
 class CinematicSoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -166,10 +173,12 @@ class CinematicSoundEngine {
   private noiseBuffer: AudioBuffer | null = null;
   private reverbBuffer: AudioBuffer | null = null;
   private silentUnlockBuffer: AudioBuffer | null = null;
+  private iosSessionAudioEl: HTMLAudioElement | null = null;
   private activeSessionGain: GainNode | null = null;
   private activeNodes: AudioNode[] = [];
   private muted = false;
   private hasWarmedIOSHardware = false;
+  private hasActivatedIOSPlaybackSession = false;
 
   constructor() {
     if (typeof window !== "undefined") {
@@ -197,7 +206,7 @@ class CinematicSoundEngine {
     if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(nextMuted ? 0 : 0.86, now, 0.035);
+      this.masterGain.gain.setTargetAtTime(nextMuted ? 0 : 0.94, now, 0.035);
     }
   }
 
@@ -209,13 +218,60 @@ class CinematicSoundEngine {
   /**
    * Initializes & resumes the Web Audio mastering graph inside a direct user gesture.
    * iOS / iPadOS WebKit hardening:
+   * - Sets navigator.audioSession.type = "playback" (iOS 17+ WebKit standard) so Web Audio
+   *   is NOT silenced by the physical iPhone side ringer/silent switch.
+   * - Plays a tiny silent WAV <audio> element once inside touchend/click to switch iOS 12–16
+   *   & WKWebView browsers (Brave iOS / Chrome iOS) into AVAudioSessionCategoryPlayback.
    * - Resumes both "suspended" AND iOS-specific "interrupted" AudioContext states.
-   * - Synchronously plays a 1-sample silent buffer inside the touch/pointer gesture
-   *   to wake Apple's AVAudioSession hardware thread immediately on the first tap.
+   * - Synchronously plays a 1-sample silent buffer inside the gesture to wake AVAudioSession.
    */
   public unlock(): boolean {
     if (typeof window === "undefined") return false;
     try {
+      // 1. Official iOS 17+ Safari Audio Session API -> bypasses hardware ringer switch cleanly
+      const navWithSession = navigator as Navigator & {
+        audioSession?: { type: string };
+      };
+      if (navWithSession.audioSession && navWithSession.audioSession.type !== "playback") {
+        try {
+          navWithSession.audioSession.type = "playback";
+        } catch {
+          // Ignore if read-only in a specific browser
+        }
+      }
+
+      // 2. Classic iOS 12–16 / WKWebView (Brave iOS, Chrome iOS) AVAudioSessionCategoryPlayback bridge
+      if (
+        (!this.hasActivatedIOSPlaybackSession ||
+          (this.ctx !== null && this.ctx.state !== "running")) &&
+        typeof Audio !== "undefined"
+      ) {
+        try {
+          if (!this.iosSessionAudioEl) {
+            const el = new Audio(SILENT_IOS_PLAYBACK_WAV_DATA_URI);
+            el.preload = "auto";
+            el.setAttribute("playsinline", "true");
+            el.setAttribute("webkit-playsinline", "true");
+            el.volume = 0.01;
+            this.iosSessionAudioEl = el;
+          }
+          const playPromise = this.iosSessionAudioEl.play();
+          if (playPromise && typeof playPromise.then === "function") {
+            void playPromise
+              .then(() => {
+                this.hasActivatedIOSPlaybackSession = true;
+              })
+              .catch(() => {
+                // Will retry automatically on next touchend/click gesture
+              });
+          } else {
+            this.hasActivatedIOSPlaybackSession = true;
+          }
+        } catch {
+          // Ignore if media playback restricted outside gesture
+        }
+      }
+
       const AudioCtor =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext })
@@ -233,11 +289,15 @@ class CinematicSoundEngine {
         });
       }
 
-      // iOS Safari / Brave iOS hardware wake-up: play a 1-sample silent buffer synchronously
+      // 3. Synchronously fire a 1-sample silent buffer inside the gesture to wake iOS audio graph
       if (!this.hasWarmedIOSHardware || this.ctx.state !== "running") {
         try {
           if (!this.silentUnlockBuffer) {
-            this.silentUnlockBuffer = this.ctx.createBuffer(1, 1, 22050);
+            this.silentUnlockBuffer = this.ctx.createBuffer(
+              1,
+              1,
+              this.ctx.sampleRate || 44100
+            );
           }
           const src = this.ctx.createBufferSource();
           src.buffer = this.silentUnlockBuffer;
@@ -253,6 +313,34 @@ class CinematicSoundEngine {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Ensures a cue runs immediately if the AudioContext is already "running", or right
+   * as soon as `ctx.resume()` resolves on a cold-start iOS tap so first-tap sounds never drop.
+   */
+  private withRunningContext(fn: (ctx: AudioContext) => void): void {
+    if (this.muted) return;
+    if (!this.ctx || !this.dryBus || !this.wetSendBus) {
+      if (!this.unlock() || !this.ctx || !this.dryBus || !this.wetSendBus) {
+        return;
+      }
+    }
+    const ctx = this.ctx;
+    if (ctx.state === "running") {
+      fn(ctx);
+      return;
+    }
+    void ctx
+      .resume()
+      .then(() => {
+        if (!this.muted && this.ctx === ctx && ctx.state === "running") {
+          fn(ctx);
+        }
+      })
+      .catch(() => {
+        // Ignore if browser blocked audio outside user gesture
+      });
   }
 
   /**
@@ -349,7 +437,7 @@ class CinematicSoundEngine {
     compressor.release.value = 0.18;
 
     const masterGain = ctx.createGain();
-    masterGain.gain.value = this.muted ? 0 : 0.86;
+    masterGain.gain.value = this.muted ? 0 : 0.94;
 
     const dryBus = ctx.createGain();
     dryBus.gain.value = 1.0;
@@ -446,13 +534,33 @@ class CinematicSoundEngine {
         return;
       }
     }
-    if (this.ctx.state !== "running") {
-      void this.ctx.resume().catch(() => {});
+    const runSchedule = (ctx: AudioContext) => {
+      if (!this.dryBus || !this.wetSendBus || !this.noiseBuffer) return;
+      this.stopActiveSequence(0.12);
+      this.scheduleEvolutionGraph(ctx, targetEdition, schedule);
+    };
+
+    if (this.ctx.state === "running") {
+      runSchedule(this.ctx);
+    } else {
+      const targetCtx = this.ctx;
+      void targetCtx
+        .resume()
+        .then(() => {
+          if (this.ctx === targetCtx && targetCtx.state === "running") {
+            runSchedule(targetCtx);
+          }
+        })
+        .catch(() => {});
     }
+  }
 
-    this.stopActiveSequence(0.12);
-
-    const ctx = this.ctx;
+  private scheduleEvolutionGraph(
+    ctx: AudioContext,
+    targetEdition: SculptureEdition,
+    schedule: EvolutionAudioSchedule
+  ): void {
+    if (!this.dryBus || !this.wetSendBus || !this.noiseBuffer) return;
     const profile = resolveSoundProfileForEdition(targetEdition);
     const t0 = ctx.currentTime + 0.02;
 
@@ -868,111 +976,95 @@ class CinematicSoundEngine {
    * Subtle tactile horological click + damped metallic resonance when selecting a color swatch.
    */
   public playSwatchSelect(slotIndex = 0): void {
-    if (this.muted) return;
-    if (!this.ctx || !this.dryBus || !this.wetSendBus) {
-      if (!this.unlock() || !this.ctx || !this.dryBus || !this.wetSendBus) {
-        return;
-      }
-    }
-    if (this.ctx.state !== "running") {
-      void this.ctx.resume().catch(() => {});
-    }
+    this.withRunningContext((ctx) => {
+      if (!this.dryBus || !this.wetSendBus) return;
+      const t = ctx.currentTime + 0.005;
+      // Restrained pentatonic luxury chime cluster across the 6 swatches
+      const pitchTable = [392.0, 440.0, 493.88, 523.25, 587.33, 659.25];
+      const freq = pitchTable[Math.abs(slotIndex) % pitchTable.length];
 
-    const ctx = this.ctx;
-    const t = ctx.currentTime + 0.005;
-    // Restrained pentatonic luxury chime cluster across the 6 swatches
-    const pitchTable = [392.0, 440.0, 493.88, 523.25, 587.33, 659.25];
-    const freq = pitchTable[Math.abs(slotIndex) % pitchTable.length];
+      const voice = ctx.createGain();
+      voice.gain.setValueAtTime(1.0, t);
+      voice.connect(this.dryBus);
 
-    const voice = ctx.createGain();
-    voice.gain.setValueAtTime(1.0, t);
-    voice.connect(this.dryBus);
+      const wet = ctx.createGain();
+      wet.gain.setValueAtTime(0.32, t);
+      voice.connect(wet);
+      wet.connect(this.wetSendBus);
 
-    const wet = ctx.createGain();
-    wet.gain.setValueAtTime(0.28, t);
-    voice.connect(wet);
-    wet.connect(this.wetSendBus);
+      // Micro tactile mechanical detent transient
+      const clickOsc = ctx.createOscillator();
+      clickOsc.type = "triangle";
+      clickOsc.frequency.setValueAtTime(1480, t);
+      clickOsc.frequency.exponentialRampToValueAtTime(420, t + 0.022);
 
-    // Micro tactile mechanical detent transient
-    const clickOsc = ctx.createOscillator();
-    clickOsc.type = "triangle";
-    clickOsc.frequency.setValueAtTime(1480, t);
-    clickOsc.frequency.exponentialRampToValueAtTime(420, t + 0.022);
+      const clickGain = ctx.createGain();
+      clickGain.gain.setValueAtTime(0.0001, t);
+      clickGain.gain.linearRampToValueAtTime(0.072, t + 0.003);
+      clickGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.028);
 
-    const clickGain = ctx.createGain();
-    clickGain.gain.setValueAtTime(0.0001, t);
-    clickGain.gain.linearRampToValueAtTime(0.032, t + 0.003);
-    clickGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.028);
+      clickOsc.connect(clickGain);
+      clickGain.connect(voice);
+      clickOsc.start(t);
+      clickOsc.stop(t + 0.035);
 
-    clickOsc.connect(clickGain);
-    clickGain.connect(voice);
-    clickOsc.start(t);
-    clickOsc.stop(t + 0.035);
+      // Warm muted harmonic shimmer tail
+      const bodyOsc = ctx.createOscillator();
+      bodyOsc.type = "sine";
+      bodyOsc.frequency.setValueAtTime(freq, t);
 
-    // Warm muted harmonic shimmer tail
-    const bodyOsc = ctx.createOscillator();
-    bodyOsc.type = "sine";
-    bodyOsc.frequency.setValueAtTime(freq, t);
+      const bodyGain = ctx.createGain();
+      bodyGain.gain.setValueAtTime(0.0001, t);
+      bodyGain.gain.linearRampToValueAtTime(0.095, t + 0.012);
+      bodyGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
 
-    const bodyGain = ctx.createGain();
-    bodyGain.gain.setValueAtTime(0.0001, t);
-    bodyGain.gain.linearRampToValueAtTime(0.044, t + 0.012);
-    bodyGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
-
-    bodyOsc.connect(bodyGain);
-    bodyGain.connect(voice);
-    bodyOsc.start(t);
-    bodyOsc.stop(t + 0.32);
+      bodyOsc.connect(bodyGain);
+      bodyGain.connect(voice);
+      bodyOsc.start(t);
+      bodyOsc.stop(t + 0.32);
+    });
   }
 
   /**
    * Refined confirmation swell bridging smoothly from the Guess overlay into Phase 1 Awakening.
    */
   public playGuessConfirm(): void {
-    if (this.muted) return;
-    if (!this.ctx || !this.dryBus || !this.wetSendBus) {
-      if (!this.unlock() || !this.ctx || !this.dryBus || !this.wetSendBus) {
-        return;
+    this.withRunningContext((ctx) => {
+      if (!this.dryBus || !this.wetSendBus) return;
+      const t = ctx.currentTime + 0.008;
+
+      const voice = ctx.createGain();
+      voice.gain.setValueAtTime(1.0, t);
+      voice.connect(this.dryBus);
+
+      const wet = ctx.createGain();
+      wet.gain.setValueAtTime(0.44, t);
+      voice.connect(wet);
+      wet.connect(this.wetSendBus);
+
+      // Smooth open-fifth confirmation resonance that hands off cleanly into the evolution sub-drone
+      const intervals = [
+        { freq: 220.0, amp: 0.11, delay: 0, dur: 0.92 },
+        { freq: 329.63, amp: 0.082, delay: 0.045, dur: 0.95 },
+        { freq: 440.0, amp: 0.056, delay: 0.095, dur: 0.86 },
+      ];
+
+      for (const item of intervals) {
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(item.freq, t + item.delay);
+
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t + item.delay);
+        g.gain.linearRampToValueAtTime(item.amp, t + item.delay + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + item.delay + item.dur);
+
+        osc.connect(g);
+        g.connect(voice);
+        osc.start(t + item.delay);
+        osc.stop(t + item.delay + item.dur + 0.06);
       }
-    }
-    if (this.ctx.state !== "running") {
-      void this.ctx.resume().catch(() => {});
-    }
-
-    const ctx = this.ctx;
-    const t = ctx.currentTime + 0.008;
-
-    const voice = ctx.createGain();
-    voice.gain.setValueAtTime(1.0, t);
-    voice.connect(this.dryBus);
-
-    const wet = ctx.createGain();
-    wet.gain.setValueAtTime(0.42, t);
-    voice.connect(wet);
-    wet.connect(this.wetSendBus);
-
-    // Smooth open-fifth confirmation resonance that hands off cleanly into the evolution sub-drone
-    const intervals = [
-      { freq: 220.0, amp: 0.055, delay: 0, dur: 0.92 },
-      { freq: 329.63, amp: 0.04, delay: 0.045, dur: 0.95 },
-      { freq: 440.0, amp: 0.026, delay: 0.095, dur: 0.86 },
-    ];
-
-    for (const item of intervals) {
-      const osc = ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(item.freq, t + item.delay);
-
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t + item.delay);
-      g.gain.linearRampToValueAtTime(item.amp, t + item.delay + 0.03);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + item.delay + item.dur);
-
-      osc.connect(g);
-      g.connect(voice);
-      osc.start(t + item.delay);
-      osc.stop(t + item.delay + item.dur + 0.06);
-    }
+    });
   }
 
   /**
@@ -984,80 +1076,71 @@ class CinematicSoundEngine {
     edition: SculptureEdition,
     isCorrect: boolean
   ): void {
-    if (this.muted) return;
-    if (!this.ctx || !this.dryBus || !this.wetSendBus) {
-      if (!this.unlock() || !this.ctx || !this.dryBus || !this.wetSendBus) {
-        return;
+    this.withRunningContext((ctx) => {
+      if (!this.dryBus || !this.wetSendBus) return;
+      const profile = resolveSoundProfileForEdition(edition);
+      const t = ctx.currentTime + 0.02;
+
+      const voice = ctx.createGain();
+      voice.gain.setValueAtTime(1.0, t);
+      voice.connect(this.dryBus);
+
+      const wet = ctx.createGain();
+      wet.gain.setValueAtTime(isCorrect ? 0.5 : 0.36, t);
+      voice.connect(wet);
+      wet.connect(this.wetSendBus);
+
+      if (isCorrect) {
+        const root = profile.rootHz * 4 * profile.chimeScale;
+        const chord = [
+          { freq: root, amp: 0.092, delay: 0, dur: 1.55 },
+          { freq: root * 1.25, amp: 0.072, delay: 0.07, dur: 1.65 },
+          { freq: root * 1.5, amp: 0.082, delay: 0.14, dur: 1.8 },
+          { freq: root * 2.25, amp: 0.044, delay: 0.21, dur: 1.75 },
+        ];
+        for (const note of chord) {
+          const osc = ctx.createOscillator();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(note.freq, t + note.delay);
+
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t + note.delay);
+          g.gain.linearRampToValueAtTime(note.amp, t + note.delay + 0.028);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + note.delay + note.dur);
+
+          osc.connect(g);
+          g.connect(voice);
+          osc.start(t + note.delay);
+          osc.stop(t + note.delay + note.dur + 0.06);
+        }
+      } else {
+        const root = profile.rootHz * 3;
+        const lpf = ctx.createBiquadFilter();
+        lpf.type = "lowpass";
+        lpf.frequency.value = 1500;
+        lpf.connect(voice);
+
+        const notes = [
+          { freq: root * 1.125, amp: 0.072, delay: 0, dur: 0.72 },
+          { freq: root, amp: 0.084, delay: 0.13, dur: 1.15 },
+        ];
+        for (const note of notes) {
+          const osc = ctx.createOscillator();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(note.freq, t + note.delay);
+
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t + note.delay);
+          g.gain.linearRampToValueAtTime(note.amp, t + note.delay + 0.035);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + note.delay + note.dur);
+
+          osc.connect(g);
+          g.connect(lpf);
+          osc.start(t + note.delay);
+          osc.stop(t + note.delay + note.dur + 0.06);
+        }
       }
-    }
-    if (this.ctx.state !== "running") {
-      void this.ctx.resume().catch(() => {});
-    }
-
-    const ctx = this.ctx;
-    const profile = resolveSoundProfileForEdition(edition);
-    const t = ctx.currentTime + 0.02;
-
-    const voice = ctx.createGain();
-    voice.gain.setValueAtTime(1.0, t);
-    voice.connect(this.dryBus);
-
-    const wet = ctx.createGain();
-    wet.gain.setValueAtTime(isCorrect ? 0.5 : 0.36, t);
-    voice.connect(wet);
-    wet.connect(this.wetSendBus);
-
-    if (isCorrect) {
-      const root = profile.rootHz * 4 * profile.chimeScale;
-      const chord = [
-        { freq: root, amp: 0.048, delay: 0, dur: 1.55 },
-        { freq: root * 1.25, amp: 0.036, delay: 0.07, dur: 1.65 }, // Major third warmth
-        { freq: root * 1.5, amp: 0.042, delay: 0.14, dur: 1.8 }, // Pure fifth shimmer
-        { freq: root * 2.25, amp: 0.022, delay: 0.21, dur: 1.75 }, // Luminous major 9th sparkle
-      ];
-      for (const note of chord) {
-        const osc = ctx.createOscillator();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(note.freq, t + note.delay);
-
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.0001, t + note.delay);
-        g.gain.linearRampToValueAtTime(note.amp, t + note.delay + 0.028);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + note.delay + note.dur);
-
-        osc.connect(g);
-        g.connect(voice);
-        osc.start(t + note.delay);
-        osc.stop(t + note.delay + note.dur + 0.06);
-      }
-    } else {
-      // Calm, dignified, warm velvet two-note cadence
-      const root = profile.rootHz * 3;
-      const lpf = ctx.createBiquadFilter();
-      lpf.type = "lowpass";
-      lpf.frequency.value = 1500;
-      lpf.connect(voice);
-
-      const notes = [
-        { freq: root * 1.125, amp: 0.036, delay: 0, dur: 0.72 },
-        { freq: root, amp: 0.042, delay: 0.13, dur: 1.15 },
-      ];
-      for (const note of notes) {
-        const osc = ctx.createOscillator();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(note.freq, t + note.delay);
-
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.0001, t + note.delay);
-        g.gain.linearRampToValueAtTime(note.amp, t + note.delay + 0.035);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + note.delay + note.dur);
-
-        osc.connect(g);
-        g.connect(lpf);
-        osc.start(t + note.delay);
-        osc.stop(t + note.delay + note.dur + 0.06);
-      }
-    }
+    });
   }
 
   /**
@@ -1112,104 +1195,89 @@ class CinematicSoundEngine {
     target: "zed" | "nhic" | "both",
     edition: SculptureEdition
   ): void {
-    if (this.muted) return;
-    if (!this.ctx || !this.dryBus || !this.wetSendBus) {
-      if (!this.unlock() || !this.ctx || !this.dryBus || !this.wetSendBus) {
-        return;
-      }
-    }
-    if (this.ctx.state !== "running") {
-      void this.ctx.resume().catch(() => {});
-    }
+    this.withRunningContext((ctx) => {
+      if (!this.dryBus || !this.wetSendBus) return;
+      const profile = resolveSoundProfileForEdition(edition);
+      const t = ctx.currentTime + 0.008;
 
-    const ctx = this.ctx;
-    const profile = resolveSoundProfileForEdition(edition);
-    const t = ctx.currentTime + 0.008;
+      const voice = ctx.createGain();
+      voice.gain.setValueAtTime(1.0, t);
+      voice.connect(this.dryBus);
 
-    const voice = ctx.createGain();
-    voice.gain.setValueAtTime(1.0, t);
-    voice.connect(this.dryBus);
+      const wet = ctx.createGain();
+      wet.gain.setValueAtTime(0.48, t);
+      voice.connect(wet);
+      wet.connect(this.wetSendBus);
 
-    const wet = ctx.createGain();
-    wet.gain.setValueAtTime(0.46, t);
-    voice.connect(wet);
-    wet.connect(this.wetSendBus);
-
-    const notes =
-      target === "zed"
-        ? [
-            { freq: profile.rootHz * 2.0, amp: 0.038, delay: 0, dur: 1.45 },
-            { freq: profile.rootHz * 3.0, amp: 0.022, delay: 0.05, dur: 1.35 },
-          ]
-        : target === "nhic"
+      const notes =
+        target === "zed"
           ? [
-              { freq: profile.rootHz * 3.0, amp: 0.034, delay: 0, dur: 1.45 },
-              { freq: profile.rootHz * 4.5, amp: 0.02, delay: 0.05, dur: 1.35 },
+              { freq: profile.rootHz * 2.0, amp: 0.092, delay: 0, dur: 1.45 },
+              { freq: profile.rootHz * 3.0, amp: 0.056, delay: 0.05, dur: 1.35 },
             ]
-          : [
-              { freq: profile.rootHz * 2.0, amp: 0.032, delay: 0, dur: 1.6 },
-              { freq: profile.rootHz * 3.0, amp: 0.028, delay: 0.06, dur: 1.6 },
-              { freq: profile.rootHz * 4.0, amp: 0.02, delay: 0.12, dur: 1.5 },
-            ];
+          : target === "nhic"
+            ? [
+                { freq: profile.rootHz * 3.0, amp: 0.084, delay: 0, dur: 1.45 },
+                { freq: profile.rootHz * 4.5, amp: 0.048, delay: 0.05, dur: 1.35 },
+              ]
+            : [
+                { freq: profile.rootHz * 2.0, amp: 0.078, delay: 0, dur: 1.6 },
+                { freq: profile.rootHz * 3.0, amp: 0.068, delay: 0.06, dur: 1.6 },
+                { freq: profile.rootHz * 4.0, amp: 0.048, delay: 0.12, dur: 1.5 },
+              ];
 
-    for (const item of notes) {
-      const osc = ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(item.freq, t + item.delay);
+      for (const item of notes) {
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(item.freq, t + item.delay);
 
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t + item.delay);
-      g.gain.linearRampToValueAtTime(item.amp, t + item.delay + 0.04);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + item.delay + item.dur);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t + item.delay);
+        g.gain.linearRampToValueAtTime(item.amp, t + item.delay + 0.035);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + item.delay + item.dur);
 
-      osc.connect(g);
-      g.connect(voice);
-      osc.start(t + item.delay);
-      osc.stop(t + item.delay + item.dur + 0.06);
-    }
+        osc.connect(g);
+        g.connect(voice);
+        osc.start(t + item.delay);
+        osc.stop(t + item.delay + item.dur + 0.06);
+      }
+    });
   }
+
   /**
    * Whisper-subtle tactile harmonic cue when switching between Dark and Light mode.
    */
   public playThemeToggleChime(nextTheme: "dark" | "light"): void {
-    if (this.muted) return;
-    if (!this.ctx || !this.dryBus || !this.wetSendBus) {
-      if (!this.unlock() || !this.ctx || !this.dryBus || !this.wetSendBus) {
-        return;
-      }
-    }
-    if (this.ctx.state !== "running") {
-      void this.ctx.resume().catch(() => {});
-    }
+    this.withRunningContext((ctx) => {
+      if (!this.dryBus || !this.wetSendBus) return;
+      const t = ctx.currentTime + 0.006;
+      const voice = ctx.createGain();
+      voice.gain.setValueAtTime(1, t);
+      voice.connect(this.dryBus);
 
-    const ctx = this.ctx;
-    const t = ctx.currentTime + 0.006;
-    const voice = ctx.createGain();
-    voice.gain.setValueAtTime(1, t);
-    voice.connect(this.dryBus);
+      const wet = ctx.createGain();
+      wet.gain.setValueAtTime(0.32, t);
+      voice.connect(wet);
+      wet.connect(this.wetSendBus);
 
-    const wet = ctx.createGain();
-    wet.gain.setValueAtTime(0.28, t);
-    voice.connect(wet);
-    wet.connect(this.wetSendBus);
+      const startHz = nextTheme === "light" ? 440 : 523.25;
+      const endHz = nextTheme === "light" ? 587.33 : 392.0;
 
-    const startHz = nextTheme === "light" ? 440 : 523.25;
-    const endHz = nextTheme === "light" ? 587.33 : 392.0;
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(startHz, t);
+      osc.frequency.exponentialRampToValueAtTime(endHz, t + 0.14);
 
-    const osc = ctx.createOscillator();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(startHz, t);
-    osc.frequency.exponentialRampToValueAtTime(endHz, t + 0.14);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.075, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
 
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.032, t + 0.015);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
-
-    osc.connect(g);
-    g.connect(voice);
-    osc.start(t);
-    osc.stop(t + 0.28);
+      osc.connect(g);
+      g.connect(voice);
+      osc.start(t);
+      osc.stop(t + 0.28);
+    });
   }
 }
 

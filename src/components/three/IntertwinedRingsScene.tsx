@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { SculptureCanvas2DFallback } from "@/components/three/SculptureCanvas2DFallback";
+import { SculptureWebGL1Fallback } from "@/components/three/SculptureWebGL1Fallback";
 import { createBackgroundRipple } from "@/editions/energy-ripple-shader";
 import {
   ENTRANCE_TIMING,
@@ -1585,7 +1585,8 @@ export function IntertwinedRingsScene({
 
   if (webglFailed) {
     return (
-      <SculptureCanvas2DFallback
+      <SculptureWebGL1Fallback
+        mode={mode}
         theme={theme}
         activeEdition={activeEdition}
         sequenceCommand={sequenceCommand}

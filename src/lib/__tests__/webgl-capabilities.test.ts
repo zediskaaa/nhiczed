@@ -141,6 +141,7 @@ describe("WebGL capability-based quality adaptation (zero OS bias)", () => {
       "src/editions/energy-ripple-shader.ts",
       "src/lib/ring-contact-shadow.ts",
       "src/components/blueprint/BlueprintRingCanvas.tsx",
+      "src/components/three/SculptureWebGL1Fallback.tsx",
     ];
 
     for (const relPath of shaderFiles) {

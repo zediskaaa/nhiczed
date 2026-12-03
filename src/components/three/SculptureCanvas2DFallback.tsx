@@ -43,16 +43,20 @@ interface SculptureCanvas2DFallbackProps {
 interface SegmentDrawItem {
   ringId: "zed" | "nhic";
   depth: number;
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  widthPx: number;
-  nx: number;
-  ny: number;
+  lx1: number;
+  ly1: number;
+  rx1: number;
+  ry1: number;
+  lx2: number;
+  ly2: number;
+  rx2: number;
+  ry2: number;
+  tx: number;
+  ty: number;
   lightFactor: number;
   specular: number;
   rim: number;
+  crestShift: number;
   loopAngle: number;
 }
 
@@ -371,6 +375,13 @@ export function SculptureCanvas2DFallback({
           };
           zedGlowElapsed = 0;
           nhicGlowElapsed = 0;
+          cinematicAudio.playEvolutionSequence(seqCmd.toEdition, {
+            rewindDurationSec: 0,
+            forwardDurationSec: 2.2,
+            impactNorm: 0.3,
+            rippleReleaseNorm: 0.65,
+            resolveNorm: 0.88,
+          });
         }
       }
 
@@ -577,21 +588,20 @@ export function SculptureCanvas2DFallback({
         worldMat.multiplyMatrices(groupMat, ringMat);
         normalMat.setFromMatrix4(worldMat);
 
-        const pts: Array<{
+        const raw: Array<{
           x: number;
           y: number;
           z: number;
-          wPx: number;
-          nx: number;
-          ny: number;
+          halfPx: number;
           light: number;
           spec: number;
           rim: number;
+          crestShift: number;
           ang: number;
         }> = [];
         const eps = 1e-4;
 
-        for (let i = 0; i <= segCount; i++) {
+        for (let i = 0; i < segCount; i++) {
           const t = (i / segCount) * Math.PI * 2;
           evalRingSpinePoint(t, spec.majorRadius, spec.minorRadius, spec.ovalFullness, pC);
           evalRingSpinePoint(t - eps, spec.majorRadius, spec.minorRadius, spec.ovalFullness, pP);
@@ -614,10 +624,10 @@ export function SculptureCanvas2DFallback({
           const perpX = wTan.y / tLen;
           const perpY = wTan.x / tLen;
 
-          // Apparent chamfered oblong ribbon half-width in screen space
+          // Apparent rounded-oblong cross-section half-width in screen pixels
           const compW = Math.abs(wRad.x * perpX - wRad.y * perpY) * spec.halfWidth;
           const compD = Math.abs(wBin.x * perpX - wBin.y * perpY) * spec.halfDepth;
-          const halfPx = Math.max(2.6, Math.hypot(compW, compD) * 1.06 * persp);
+          const halfPx = Math.max(2.8, Math.hypot(compW, compD) * 1.06 * persp);
 
           // Blended front-facing 3D metallic surface normal for studio shading
           surfNorm
@@ -629,40 +639,78 @@ export function SculptureCanvas2DFallback({
 
           const ndotlKey = Math.max(0, surfNorm.dot(keyDir));
           const ndotlRim = Math.max(0, surfNorm.dot(rimDir));
-          const specKey = Math.pow(Math.max(0, surfNorm.dot(halfKey)), 18);
-          const specRim = Math.pow(Math.max(0, surfNorm.dot(halfRim)), 14);
-          const fresnel = Math.pow(1 - Math.min(1, Math.abs(surfNorm.z)), 2.1);
+          const specKey = Math.pow(Math.max(0.0001, surfNorm.dot(halfKey)), 18);
+          const specRim = Math.pow(Math.max(0.0001, surfNorm.dot(halfRim)), 14);
+          const fresnel = Math.pow(Math.max(0.0001, 1 - Math.min(1, Math.abs(surfNorm.z))), 2.1);
 
-          pts.push({
+          // Dynamic studio specular ridge position across the sculpted bevel
+          const keyCross = THREE.MathUtils.clamp(
+            perpX * keyDir.x - perpY * keyDir.y,
+            -1,
+            1
+          );
+          const crestShift = 0.5 - keyCross * 0.16;
+
+          raw.push({
             x: sx,
             y: sy,
             z: wPos.z,
-            wPx: halfPx * 2,
-            nx: perpX,
-            ny: perpY,
-            light: 0.22 + ndotlKey * 0.68 + ndotlRim * 0.28,
+            halfPx,
+            light: 0.28 + ndotlKey * 0.66 + ndotlRim * 0.3,
             spec: Math.min(1, specKey * 1.15 + specRim * 0.55),
             rim: fresnel,
+            crestShift,
             ang: t,
           });
         }
 
+        // Compute continuous shared miter edge vertices around the closed ring loop
+        // so adjacent quads meet seamlessly with ZERO rounded endcaps & ZERO stripes!
+        const edges: Array<{ lx: number; ly: number; rx: number; ry: number }> = [];
         for (let i = 0; i < segCount; i++) {
-          const a = pts[i];
-          const b = pts[i + 1];
+          const prev = raw[(i - 1 + segCount) % segCount];
+          const cur = raw[i];
+          const next = raw[(i + 1) % segCount];
+          const tx = next.x - prev.x;
+          const ty = next.y - prev.y;
+          const tLen = Math.hypot(tx, ty) || 1;
+          const nx = -ty / tLen;
+          const ny = tx / tLen;
+          edges.push({
+            lx: cur.x + nx * cur.halfPx,
+            ly: cur.y + ny * cur.halfPx,
+            rx: cur.x - nx * cur.halfPx,
+            ry: cur.y - ny * cur.halfPx,
+          });
+        }
+
+        for (let i = 0; i < segCount; i++) {
+          const iNext = (i + 1) % segCount;
+          const a = raw[i];
+          const b = raw[iNext];
+          const ea = edges[i];
+          const eb = edges[iNext];
+          const segDx = b.x - a.x;
+          const segDy = b.y - a.y;
+          const segLen = Math.hypot(segDx, segDy) || 1;
+
           drawList.push({
             ringId: spec.id,
             depth: (a.z + b.z) * 0.5,
-            x1: a.x,
-            y1: a.y,
-            x2: b.x,
-            y2: b.y,
-            widthPx: (a.wPx + b.wPx) * 0.5,
-            nx: (a.nx + b.nx) * 0.5,
-            ny: (a.ny + b.ny) * 0.5,
+            lx1: ea.lx,
+            ly1: ea.ly,
+            rx1: ea.rx,
+            ry1: ea.ry,
+            lx2: eb.lx,
+            ly2: eb.ly,
+            rx2: eb.rx,
+            ry2: eb.ry,
+            tx: segDx / segLen,
+            ty: segDy / segLen,
             lightFactor: (a.light + b.light) * 0.5,
             specular: (a.spec + b.spec) * 0.5,
             rim: (a.rim + b.rim) * 0.5,
+            crestShift: (a.crestShift + b.crestShift) * 0.5,
             loopAngle: a.ang,
           });
         }
@@ -673,9 +721,6 @@ export function SculptureCanvas2DFallback({
 
       // Strict back-to-front painter's sort -> authentic 3D Hopf over/under weave!
       drawList.sort((a, b) => a.depth - b.depth);
-
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
 
       for (let i = 0; i < drawList.length; i++) {
         const seg = drawList[i];
@@ -694,67 +739,69 @@ export function SculptureCanvas2DFallback({
           glowBoost = (0.28 + ribbon * 0.72) * glowState.power;
         }
 
-        // Depth-aware studio contrast (far arcs slightly deeper obsidian, front arcs brighter)
-        const depthShade = THREE.MathUtils.clamp(0.76 + (seg.depth + 1.5) * 0.14, 0.55, 1.12);
-        const shade = Math.min(1.25, seg.lightFactor * depthShade);
+        // Depth-aware studio contrast (far arcs slightly deeper, front arcs brighter)
+        const depthShade = THREE.MathUtils.clamp(
+          0.78 + (seg.depth + 1.5) * 0.14,
+          0.56,
+          1.15
+        );
+        const shade = Math.min(1.28, seg.lightFactor * depthShade);
 
         const darkEdge: [number, number, number] = [
-          baseRgb[0] * 0.18,
-          baseRgb[1] * 0.18,
-          baseRgb[2] * 0.19,
+          baseRgb[0] * 0.22,
+          baseRgb[1] * 0.21,
+          baseRgb[2] * 0.22,
+        ];
+        const midShadow: [number, number, number] = [
+          baseRgb[0] * (shade * 0.62),
+          baseRgb[1] * (shade * 0.62),
+          baseRgb[2] * (shade * 0.64),
         ];
         const bodyMid: [number, number, number] = [
-          baseRgb[0] * shade + sheenRgb[0] * (seg.rim * 0.22 + glowBoost * 0.42),
-          baseRgb[1] * shade + sheenRgb[1] * (seg.rim * 0.22 + glowBoost * 0.42),
-          baseRgb[2] * shade + sheenRgb[2] * (seg.rim * 0.22 + glowBoost * 0.42),
+          baseRgb[0] * (shade * 0.96) + sheenRgb[0] * (seg.rim * 0.18 + glowBoost * 0.36),
+          baseRgb[1] * (shade * 0.96) + sheenRgb[1] * (seg.rim * 0.18 + glowBoost * 0.36),
+          baseRgb[2] * (shade * 0.96) + sheenRgb[2] * (seg.rim * 0.18 + glowBoost * 0.36),
         ];
         const brightCrest = mixRgb(
           sheenRgb,
-          [255, 252, 246],
-          Math.min(1, seg.specular * 0.75 + glowBoost * 0.55)
+          [255, 253, 248],
+          Math.min(1, 0.24 + seg.specular * 0.72 + glowBoost * 0.5)
+        );
+        const rimCatch = mixRgb(
+          bodyMid,
+          sheenRgb,
+          Math.min(1, 0.32 + seg.rim * 0.45 + glowBoost * 0.4)
         );
 
-        const hw = seg.widthPx * 0.5;
+        // Seamless cross-section studio metallic gradient across the sculpted bar width
+        const midLx = (seg.lx1 + seg.lx2) * 0.5;
+        const midLy = (seg.ly1 + seg.ly2) * 0.5;
+        const midRx = (seg.rx1 + seg.rx2) * 0.5;
+        const midRy = (seg.ry1 + seg.ry2) * 0.5;
 
-        // Pass 1: Deep sculpted outer shadow silhouette (creates true 3D roundness & occlusion!)
-        ctx.strokeStyle = rgbStr(darkEdge[0], darkEdge[1], darkEdge[2], 0.96);
-        ctx.lineWidth = seg.widthPx;
+        const grad = ctx.createLinearGradient(midLx, midLy, midRx, midRy);
+        const cPos = THREE.MathUtils.clamp(seg.crestShift, 0.28, 0.72);
+        grad.addColorStop(0.0, rgbStr(darkEdge[0], darkEdge[1], darkEdge[2]));
+        grad.addColorStop(0.14, rgbStr(midShadow[0], midShadow[1], midShadow[2]));
+        grad.addColorStop(Math.max(0.18, cPos - 0.16), rgbStr(bodyMid[0], bodyMid[1], bodyMid[2]));
+        grad.addColorStop(cPos, rgbStr(brightCrest[0], brightCrest[1], brightCrest[2]));
+        grad.addColorStop(Math.min(0.84, cPos + 0.18), rgbStr(bodyMid[0], bodyMid[1], bodyMid[2]));
+        grad.addColorStop(0.92, rgbStr(rimCatch[0], rimCatch[1], rimCatch[2]));
+        grad.addColorStop(1.0, rgbStr(darkEdge[0], darkEdge[1], darkEdge[2]));
+
+        // Extend 0.75px along tangent to eliminate any sub-pixel anti-aliasing seams between quads
+        const pad = 0.75;
+        const px = seg.tx * pad;
+        const py = seg.ty * pad;
+
+        ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.moveTo(seg.x1, seg.y1);
-        ctx.lineTo(seg.x2, seg.y2);
-        ctx.stroke();
-
-        // Pass 2: Main brushed metallic body
-        ctx.strokeStyle = rgbStr(bodyMid[0], bodyMid[1], bodyMid[2], 0.96);
-        ctx.lineWidth = seg.widthPx * 0.74;
-        ctx.beginPath();
-        ctx.moveTo(seg.x1 - seg.nx * hw * 0.08, seg.y1 - seg.ny * hw * 0.08);
-        ctx.lineTo(seg.x2 - seg.nx * hw * 0.08, seg.y2 - seg.ny * hw * 0.08);
-        ctx.stroke();
-
-        // Pass 3: Anisotropic studio specular ridge highlight along the beveled upper crown
-        const crestAlpha = Math.min(0.95, 0.24 + seg.specular * 0.68 + glowBoost * 0.5);
-        ctx.strokeStyle = rgbStr(brightCrest[0], brightCrest[1], brightCrest[2], crestAlpha);
-        ctx.lineWidth = Math.max(1.4, seg.widthPx * (0.28 + seg.specular * 0.14));
-        ctx.beginPath();
-        ctx.moveTo(seg.x1 - seg.nx * hw * 0.24, seg.y1 - seg.ny * hw * 0.24);
-        ctx.lineTo(seg.x2 - seg.nx * hw * 0.24, seg.y2 - seg.ny * hw * 0.24);
-        ctx.stroke();
-
-        // Pass 4: Crisp outer rim catch-light
-        if (seg.rim > 0.25 || glowBoost > 0.08) {
-          ctx.strokeStyle = rgbStr(
-            sheenRgb[0] * 1.15,
-            sheenRgb[1] * 1.15,
-            sheenRgb[2] * 1.15,
-            Math.min(0.68, seg.rim * 0.34 + glowBoost * 0.45)
-          );
-          ctx.lineWidth = Math.max(1, seg.widthPx * 0.11);
-          ctx.beginPath();
-          ctx.moveTo(seg.x1 + seg.nx * hw * 0.34, seg.y1 + seg.ny * hw * 0.34);
-          ctx.lineTo(seg.x2 + seg.nx * hw * 0.34, seg.y2 + seg.ny * hw * 0.34);
-          ctx.stroke();
-        }
+        ctx.moveTo(seg.lx1 - px, seg.ly1 - py);
+        ctx.lineTo(seg.rx1 - px, seg.ry1 - py);
+        ctx.lineTo(seg.rx2 + px, seg.ry2 + py);
+        ctx.lineTo(seg.lx2 + px, seg.ly2 + py);
+        ctx.closePath();
+        ctx.fill();
       }
 
       ctx.restore();
