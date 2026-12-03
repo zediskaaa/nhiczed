@@ -10,6 +10,11 @@ import {
   projectSculptureOrthographic,
 } from "@/lib/sculpture-geometry";
 import {
+  INITIAL_NHIC_ORBIT_PHI,
+  INITIAL_NHIC_SELF_SPIN_PSI,
+  computeInnerRingOrbitInOuterFrame,
+} from "@/lib/sculpture-physics";
+import {
   computeOptimalPixelRatio,
   createCompatibleWebGLRenderer,
 } from "@/lib/webgl-compat";
@@ -305,22 +310,36 @@ export function BlueprintRingCanvas({
     outerPivot.add(outerBackMesh, outerFrontMesh);
 
     const innerPivot = new THREE.Group();
-    innerPivot.rotation.set(
-      INNER_RING_SPEC.equilibrium.rotationRad[0],
-      INNER_RING_SPEC.equilibrium.rotationRad[1],
-      INNER_RING_SPEC.equilibrium.rotationRad[2],
-      "XYZ"
-    );
-    innerPivot.position.set(
-      INNER_RING_SPEC.equilibrium.position[0],
-      INNER_RING_SPEC.equilibrium.position[1],
-      INNER_RING_SPEC.equilibrium.position[2]
-    );
     const innerBackMesh = new THREE.Mesh(innerGeo, innerBackMat);
     const innerFrontMesh = new THREE.Mesh(innerGeo, innerFrontMat);
     innerBackMesh.renderOrder = 2;
     innerFrontMesh.renderOrder = 4;
     innerPivot.add(innerBackMesh, innerFrontMesh);
+
+    // Reusable scratch transforms matching the exact Hero counter-rotating dual-orbit kinematics
+    const innerLocalPos = new THREE.Vector3();
+    const innerLocalQuat = new THREE.Quaternion();
+    const applyInnerOrbitPose = (orbitPhi: number, selfSpinPsi: number) => {
+      computeInnerRingOrbitInOuterFrame(
+        OUTER_RING_SPEC,
+        INNER_RING_SPEC,
+        orbitPhi,
+        selfSpinPsi,
+        0,
+        0,
+        innerLocalPos,
+        innerLocalQuat
+      );
+      innerPivot.position
+        .copy(innerLocalPos)
+        .applyQuaternion(outerPivot.quaternion)
+        .add(outerPivot.position);
+      innerPivot.quaternion.multiplyQuaternions(
+        outerPivot.quaternion,
+        innerLocalQuat
+      );
+    };
+    applyInnerOrbitPose(INITIAL_NHIC_ORBIT_PHI, INITIAL_NHIC_SELF_SPIN_PSI);
 
     sculptureGroup.add(outerPivot, innerPivot);
 
@@ -452,10 +471,13 @@ export function BlueprintRingCanvas({
     let rafId: number | null = null;
     let elapsed = 0;
     let flowAngle = 0;
+    let nhicOrbitAngle = INITIAL_NHIC_ORBIT_PHI;
+    let nhicSelfSpinAngle = INITIAL_NHIC_SELF_SPIN_PSI;
     let lastNow = performance.now();
     let smoothOuterEmph = 1.0;
     let smoothInnerEmph = 1.0;
     let smoothLightMode = themeRef.current === "light" ? 1.0 : 0.0;
+    const TWO_PI = Math.PI * 2;
 
     const renderFrame = (now: number) => {
       if (!isVisible) {
@@ -468,8 +490,16 @@ export function BlueprintRingCanvas({
       lastNow = now;
       const speedScale = calmer ? 0.5 : 1.0;
       elapsed += dt * speedScale;
-      // Exact Continuous Clockwise Orbital Flow matching the Hero 3D sculpture & Motion Diagram
-      flowAngle = (flowAngle + dt * 0.27 * speedScale) % (Math.PI * 2);
+      // 1:1 Counter-Rotating Dual-Orbit Kinematics matching the Hero 3D sculpture:
+      // Outer Ring (ZED) turns clockwise (-Z roll), while Inner Ring (NHIC) orbits 360°
+      // counter-clockwise around ZED's ring track + spins gently around its own oval axis.
+      flowAngle = (flowAngle + dt * 0.27 * speedScale) % TWO_PI;
+      nhicOrbitAngle =
+        (((nhicOrbitAngle + dt * 0.64 * speedScale) % TWO_PI) + TWO_PI) % TWO_PI;
+      nhicSelfSpinAngle =
+        (((nhicSelfSpinAngle + dt * 0.33 * speedScale) % TWO_PI) + TWO_PI) %
+        TWO_PI;
+      applyInnerOrbitPose(nhicOrbitAngle, nhicSelfSpinAngle);
 
       outerShared.uTime.value = elapsed;
       innerShared.uTime.value = elapsed;

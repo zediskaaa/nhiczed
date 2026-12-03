@@ -192,6 +192,127 @@ export function evaluateHollowRingClearance(
   };
 }
 
+const TWO_PI = Math.PI * 2;
+
+/**
+ * Iconic opening orbital position for Inner Ring (NHIC) along Outer Ring (ZED)'s oval track
+ * (lower-right quadrant matching the signature balanced architectural silhouette).
+ */
+export const INITIAL_NHIC_ORBIT_PHI = -0.56;
+export const INITIAL_NHIC_SELF_SPIN_PSI = 0.0;
+
+// Module-level reusable scratch math objects for zero-GC 120Hz orbital kinematics
+const _orbP = new THREE.Vector3();
+const _orbPPrev = new THREE.Vector3();
+const _orbPNext = new THREE.Vector3();
+const _orbT = new THREE.Vector3();
+const _orbROut = new THREE.Vector3();
+const _orbV0 = new THREE.Vector3();
+const _orbW0 = new THREE.Vector3();
+const _orbX = new THREE.Vector3();
+const _orbY = new THREE.Vector3();
+const _orbBasis = new THREE.Matrix4();
+
+/**
+ * Evaluates Inner Ring (NHIC)'s exact counter-rotating orbital pose inside Outer Ring (ZED)'s
+ * local frame at orbital track angle `orbitPhi` (advancing counter-clockwise along ZED's oval)
+ * and own-axis counter-clockwise spin `selfSpinPsi`.
+ *
+ * Uses the exact Frenet-Darboux frame { R_out, T, B } of ZED's smooth oval spine with
+ * elliptical radial half-span compensation `rRadial(selfSpinPsi)` so NHIC orbits 360° smoothly
+ * through and around ZED's ring bar while mathematically preserving Hopf interlocking (|Lk| === 1.00)
+ * and generous positive solid clearance at every angle.
+ *
+ * Shared by both `InterlockedSculpturePhysics` (Hero WebGL2/WebGL1/Canvas2D) and `BlueprintRingCanvas`.
+ */
+export function computeInnerRingOrbitInOuterFrame(
+  outerSpec: ArchitecturalRingSpec,
+  innerSpec: ArchitecturalRingSpec,
+  orbitPhi: number,
+  selfSpinPsi: number,
+  dihedralOpen: number,
+  radialBreath: number,
+  outLocalPos: THREE.Vector3,
+  outLocalQuat: THREE.Quaternion
+): void {
+  const eps = 1e-3;
+  evalRingSpinePoint(
+    orbitPhi,
+    outerSpec.majorRadius,
+    outerSpec.minorRadius,
+    outerSpec.ovalFullness,
+    _orbP
+  );
+  evalRingSpinePoint(
+    orbitPhi - eps,
+    outerSpec.majorRadius,
+    outerSpec.minorRadius,
+    outerSpec.ovalFullness,
+    _orbPPrev
+  );
+  evalRingSpinePoint(
+    orbitPhi + eps,
+    outerSpec.majorRadius,
+    outerSpec.minorRadius,
+    outerSpec.ovalFullness,
+    _orbPNext
+  );
+
+  // Counter-clockwise unit tangent T(phi) and outward radial unit vector R_out(phi) in ZED's XY plane
+  _orbT.subVectors(_orbPNext, _orbPPrev).normalize();
+  _orbROut.set(_orbT.y, -_orbT.x, 0).normalize();
+
+  // Analytical radial half-span of NHIC's oval along R_out(phi) as NHIC spins around its own axis
+  const cPsi = Math.cos(selfSpinPsi);
+  const sPsi = Math.sin(selfSpinPsi);
+  const rMaj = innerSpec.majorRadius;
+  const rMin = innerSpec.minorRadius;
+  const rRadial =
+    1 / Math.sqrt((cPsi * cPsi) / (rMaj * rMaj) + (sPsi * sPsi) / (rMin * rMin));
+
+  // Balanced inward offset keeping NHIC tightly nested around ZED's bar with generous clearance
+  // on both the exterior side of ZED's bar and the opposite interior wall across all 360° × 360°
+  const cosPhi = Math.cos(orbitPhi);
+  const pullRatio = THREE.MathUtils.clamp(
+    0.56 + 0.05 * cosPhi * cosPhi - radialBreath * 0.035,
+    0.48,
+    0.64
+  );
+  const inwardPull = rRadial * pullRatio;
+
+  outLocalPos.copy(_orbP).addScaledVector(_orbROut, -inwardPull);
+
+  // Sculptural architectural dihedral (~58° nominal matching SCULPTURE_CAD_SPEC, opening under cinematics)
+  const alpha = THREE.MathUtils.clamp(
+    THREE.MathUtils.degToRad(58) +
+      Math.sin(orbitPhi * 2.0) * 0.08 +
+      dihedralOpen * 0.62,
+    0.78,
+    1.34
+  );
+  const cA = Math.cos(alpha);
+  const sA = Math.sin(alpha);
+
+  // Orthonormal plane basis before self-spin: U0 = R_out, V0 = cos(a)*T + sin(a)*B, W0 = -sin(a)*T + cos(a)*B
+  _orbV0.set(_orbT.x * cA, _orbT.y * cA, sA);
+  _orbW0.set(-_orbT.x * sA, -_orbT.y * sA, cA);
+
+  // Counter-clockwise own-axis spin (+selfSpinPsi around +W0)
+  _orbX.set(
+    _orbROut.x * cPsi + _orbV0.x * sPsi,
+    _orbROut.y * cPsi + _orbV0.y * sPsi,
+    _orbV0.z * sPsi
+  );
+  _orbY.set(
+    -_orbROut.x * sPsi + _orbV0.x * cPsi,
+    -_orbROut.y * sPsi + _orbV0.y * cPsi,
+    _orbV0.z * cPsi
+  );
+
+  _orbBasis.makeBasis(_orbX, _orbY, _orbW0);
+  outLocalQuat.setFromRotationMatrix(_orbBasis);
+}
+
 export interface RingPhysicsPose {
   quaternion: THREE.Quaternion;
   position: THREE.Vector3;
@@ -225,8 +346,10 @@ export interface SculpturePhysicsOutput {
   ringA: RingPhysicsPose;
   /** Inner Ring — NHIC (Ø 180 mm, t = 5 mm). */
   ringB: RingPhysicsPose;
-  /** Current continuous clockwise orbital flow angle in radians [0..2π), matching the Motion Diagram. */
+  /** Current continuous clockwise orbital flow angle of ZED (Outer Ring) in radians [0..2π). */
   flowAngleRad: number;
+  /** Current counter-clockwise orbital angle of NHIC (Inner Ring) along ZED's track in radians [0..2π). */
+  nhicOrbitAngleRad: number;
   minSurfaceClearance: number;
   contactImpulseStrength: number;
 }
@@ -261,8 +384,12 @@ export class InterlockedSculpturePhysics {
   private targetGroupQuat = new THREE.Quaternion();
   private groupPosition = new THREE.Vector3();
 
-  // Continuous clockwise orbital flow angle [0..2π) following the blueprint Motion Diagram
+  // Continuous clockwise orbital flow angle [0..2π) for Outer Ring (ZED)
   private continuousFlowAngle = 0;
+
+  // Independent counter-clockwise orbital travel & own-axis spin for Inner Ring (NHIC) around ZED
+  private nhicOrbitAngle = INITIAL_NHIC_ORBIT_PHI;
+  private nhicSelfSpinAngle = INITIAL_NHIC_SELF_SPIN_PSI;
 
   // Smooth user drag state (progressive hydraulic resistance on delta, never recursive tanh)
   private dragYaw = 0;
@@ -296,6 +423,8 @@ export class InterlockedSculpturePhysics {
   private readonly unitScale = new THREE.Vector3(1, 1, 1);
   private readonly eulerTmp = new THREE.Euler(0, 0, 0, "XYZ");
   private readonly groupEulerTmp = new THREE.Euler(0, 0, 0, "YXZ");
+  private readonly localInnerPosTmp = new THREE.Vector3();
+  private readonly localInnerQuatTmp = new THREE.Quaternion();
 
   private accumulator = 0;
   private lastClearance = 0.168;
@@ -310,7 +439,14 @@ export class InterlockedSculpturePhysics {
     this.scratchInner = this.localChainInner.map(() => new THREE.Vector3());
 
     this.composeOuterPose(0, 0, 0, this.quatOuter, this.posOuter);
-    this.composeInnerPose(0, 0, 0, this.quatInner, this.posInner);
+    this.composeInnerPose(
+      this.quatOuter,
+      this.posOuter,
+      0,
+      0,
+      this.quatInner,
+      this.posInner
+    );
   }
 
   /**
@@ -325,6 +461,8 @@ export class InterlockedSculpturePhysics {
   ): void {
     this.ambientBlend = 0;
     this.continuousFlowAngle = 0;
+    this.nhicOrbitAngle = INITIAL_NHIC_ORBIT_PHI;
+    this.nhicSelfSpinAngle = INITIAL_NHIC_SELF_SPIN_PSI;
     this.dragYaw = 0;
     this.dragPitch = 0;
     this.dragVelYaw = 0;
@@ -341,7 +479,14 @@ export class InterlockedSculpturePhysics {
     this.groupPosition.set(0, 0, 0);
 
     this.composeOuterPose(0, this.relDihedral, this.relRadialExpand, this.quatOuter, this.posOuter);
-    this.composeInnerPose(0, this.relDihedral, this.relRadialExpand, this.quatInner, this.posInner);
+    this.composeInnerPose(
+      this.quatOuter,
+      this.posOuter,
+      this.relDihedral,
+      this.relRadialExpand,
+      this.quatInner,
+      this.posInner
+    );
   }
 
   /**
@@ -493,30 +638,38 @@ export class InterlockedSculpturePhysics {
   }
 
   /**
-   * Composes Inner Ring (NHIC) pose around its exact Option IV CAD equilibrium.
+   * Composes Inner Ring (NHIC) pose orbiting counter-clockwise 360° around Outer Ring (ZED)'s
+   * ring track while spinning smoothly around its own oval axis, transformed cleanly into
+   * sculptureGroup space.
    */
   private composeInnerPose(
-    inPlaneBreath: number,
+    outerQuat: THREE.Quaternion,
+    outerPos: THREE.Vector3,
     dihedralOpen: number,
     radialBreath: number,
     outQuat: THREE.Quaternion,
     outPos: THREE.Vector3
   ): void {
-    const eq = this.innerSpec.equilibrium;
-    this.eulerTmp.set(
-      eq.rotationRad[0] - dihedralOpen * 0.6,
-      eq.rotationRad[1] + dihedralOpen * 0.75,
-      eq.rotationRad[2] - inPlaneBreath * 0.85,
-      "XYZ"
+    computeInnerRingOrbitInOuterFrame(
+      this.outerSpec,
+      this.innerSpec,
+      this.nhicOrbitAngle,
+      this.nhicSelfSpinAngle,
+      dihedralOpen,
+      radialBreath,
+      this.localInnerPosTmp,
+      this.localInnerQuatTmp
     );
-    outQuat.setFromEuler(this.eulerTmp);
 
-    const spread = radialBreath * 0.14;
-    outPos.set(
-      eq.position[0] + spread * 0.55 - this.solverNormalPush.x * 0.55,
-      eq.position[1] - spread * 0.42 - this.solverNormalPush.y * 0.55,
-      eq.position[2] + spread * 0.42 - this.solverNormalPush.z * 0.55
-    );
+    outPos
+      .copy(this.localInnerPosTmp)
+      .applyQuaternion(outerQuat)
+      .add(outerPos);
+    outPos.x -= this.solverNormalPush.x * 0.55;
+    outPos.y -= this.solverNormalPush.y * 0.55;
+    outPos.z -= this.solverNormalPush.z * 0.55;
+
+    outQuat.multiplyQuaternions(outerQuat, this.localInnerQuatTmp);
   }
 
   /**
@@ -541,12 +694,16 @@ export class InterlockedSculpturePhysics {
       this.accumulator = 0;
     }
 
+    const normalizedNhicOrbit =
+      ((this.nhicOrbitAngle % TWO_PI) + TWO_PI) % TWO_PI;
+
     return {
       groupQuaternion: this.currentGroupQuat,
       groupPosition: this.groupPosition,
       ringA: { quaternion: this.quatOuter, position: this.posOuter },
       ringB: { quaternion: this.quatInner, position: this.posInner },
       flowAngleRad: this.continuousFlowAngle,
+      nhicOrbitAngleRad: normalizedNhicOrbit,
       minSurfaceClearance: this.lastClearance,
       contactImpulseStrength: this.lastContactImpulse,
     };
@@ -623,14 +780,30 @@ export class InterlockedSculpturePhysics {
       this.dragVelPitch = 0;
     }
 
-    // Continuous Clockwise Orbital Flow directly following the Blueprint Motion Diagram
-    // ("CONTINUOUS FLOW · INTERCONNECT · SUPPORT · GROW": negative Z roll moves top -> right, bottom -> left).
-    // Smoothly pauses under user drag or cinematics via ambientBlend and resumes seamlessly with zero snap.
+    // Counter-Rotating Dual-Orbit Kinematics matching the Blueprint Motion Diagram:
+    // 1. Outer Ring (ZED): steady clockwise orbital flow (-Z roll: top -> right).
+    // 2. Inner Ring (NHIC): independent counter-clockwise 360° orbit along ZED's ring track
+    //    plus smooth counter-clockwise own-axis spin (local CCW speed exceeds ZED's CW roll so
+    //    NHIC also orbits unmistakably counter-clockwise in screen space).
+    const motionFactor = Math.max(0.5, input.motionScale);
     const clockwiseFlowSpeed =
-      (0.24 + input.orbitSpeed * 0.22) * Math.max(0.5, input.motionScale);
+      (0.24 + input.orbitSpeed * 0.22) * motionFactor;
     this.continuousFlowAngle =
       (this.continuousFlowAngle + dt * clockwiseFlowSpeed * this.ambientBlend) %
-      (Math.PI * 2);
+      TWO_PI;
+
+    const nhicOrbitSpeed =
+      (0.58 + input.orbitSpeed * 0.36) * motionFactor;
+    const nhicSelfSpinSpeed =
+      (0.30 + input.orbitSpeed * 0.20) * motionFactor;
+    this.nhicOrbitAngle =
+      (((this.nhicOrbitAngle + dt * nhicOrbitSpeed * this.ambientBlend) % TWO_PI) +
+        TWO_PI) %
+      TWO_PI;
+    this.nhicSelfSpinAngle =
+      (((this.nhicSelfSpinAngle + dt * nhicSelfSpinSpeed * this.ambientBlend) % TWO_PI) +
+        TWO_PI) %
+      TWO_PI;
 
     // Subtle synchronized 3D studio precession so light sweeps cleanly across the chamfered bevels
     const ambYaw =
@@ -720,7 +893,8 @@ export class InterlockedSculpturePhysics {
       this.posOuter
     );
     this.composeInnerPose(
-      desiredInPlane,
+      this.quatOuter,
+      this.posOuter,
       this.relDihedral,
       this.relRadialExpand,
       this.quatInner,
@@ -765,7 +939,8 @@ export class InterlockedSculpturePhysics {
         this.posOuter
       );
       this.composeInnerPose(
-        desiredInPlane,
+        this.quatOuter,
+        this.posOuter,
         this.relDihedral,
         this.relRadialExpand,
         this.quatInner,

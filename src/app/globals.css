@@ -225,6 +225,15 @@
   }
 }
 
+@keyframes blueprint-orbit-ring-drift-ccw {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: 72;
+  }
+}
+
 @keyframes blueprint-pillar-cadence {
   0%,
   14%,
@@ -315,6 +324,10 @@
   animation: blueprint-orbit-ring-drift 9s linear infinite;
 }
 
+.bp-orbit-ring-drift-ccw {
+  animation: blueprint-orbit-ring-drift-ccw 7.4s linear infinite;
+}
+
 .bp-flow-tracer-1 {
   stroke-dasharray: 22 68;
   animation: blueprint-flow-dash 3.8s cubic-bezier(0.37, 0, 0.63, 1) 0s infinite;
@@ -322,6 +335,14 @@
 .bp-flow-tracer-2 {
   stroke-dasharray: 22 68;
   animation: blueprint-flow-dash 3.8s cubic-bezier(0.37, 0, 0.63, 1) 1.9s infinite;
+}
+.bp-flow-tracer-ccw-1 {
+  stroke-dasharray: 18 68;
+  animation: blueprint-flow-dash 3.2s cubic-bezier(0.37, 0, 0.63, 1) 0.4s infinite;
+}
+.bp-flow-tracer-ccw-2 {
+  stroke-dasharray: 18 68;
+  animation: blueprint-flow-dash 3.2s cubic-bezier(0.37, 0, 0.63, 1) 2.0s infinite;
 }
 
 .bp-pillar-1 {

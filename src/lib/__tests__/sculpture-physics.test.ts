@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { evaluateEntranceFrame } from "@/editions/entrance-choreography";
 import { EVOLUTION_STYLE_MODULES } from "@/editions/evolution-choreography";
@@ -7,8 +8,14 @@ import {
   SCULPTURE_CAD_SPEC,
   computeGaussLinkingNumber,
   computeSculptureOrthographicExtentsMm,
+  evalRingSpinePoint,
 } from "@/lib/sculpture-geometry";
-import { InterlockedSculpturePhysics } from "@/lib/sculpture-physics";
+import {
+  InterlockedSculpturePhysics,
+  buildRingCapsuleChain,
+  computeInnerRingOrbitInOuterFrame,
+  evaluateHollowRingClearance,
+} from "@/lib/sculpture-physics";
 
 describe("Option IV Unified CAD Geometry & Orthographic Specification", () => {
   it("matches exact blueprint dimensions (Ø 240 mm × 200 mm × 90 mm, Ø 180 mm inner, t = 8 mm / 5 mm) and forms a true Hopf link", () => {
@@ -339,5 +346,161 @@ describe("Interlocked Hollow-Ring Rigid-Body Physics Engine", () => {
 
     expect(minClearance).toBeGreaterThan(0.03);
     expect(maxStepAngle).toBeLessThan(0.08);
+  });
+
+  it("orbits Inner Ring (NHIC) 360° counter-clockwise around Outer Ring (ZED) opposite to ZED's clockwise flow while preserving true Hopf interlocking and solid clearance", () => {
+    const physics = new InterlockedSculpturePhysics(SCULPTURE_CAD_SPEC);
+    let nhicWrappedOnce = false;
+    let prevNhicOrbit = -1;
+    let totalScreenSignedSweep = 0;
+    let prevScreenPos: THREE.Vector3 | null = null;
+    let minClearance = Number.POSITIVE_INFINITY;
+
+    // Simulate 18 seconds at 60fps (> 1 full 360° counter-rotating orbit of NHIC around ZED)
+    for (let i = 0; i <= 1080; i++) {
+      const out = physics.step({
+        dt: 1 / 60,
+        state: "ambient",
+        ambientPhase: i * (1 / 60),
+        orbitSpeed: 0.18,
+        yawAmplitude: 0.56,
+        pitchAmplitude: 0.24,
+        independentPulseSpeed: 0.34,
+        floatAmplitude: 0.11,
+        motionScale: 1,
+        pointerX: 0,
+        pointerY: 0,
+        cinematicGroupYaw: 0,
+        cinematicGroupPitch: 0,
+        cinematicRingSpreadZ: 0,
+        cinematicRingTiltDelta: 0,
+      });
+
+      if (prevNhicOrbit >= 0 && out.nhicOrbitAngleRad < prevNhicOrbit - Math.PI) {
+        nhicWrappedOnce = true;
+      }
+      prevNhicOrbit = out.nhicOrbitAngleRad;
+      minClearance = Math.min(minClearance, out.minSurfaceClearance);
+
+      // Measure NHIC's actual world-space center sweep in the viewer XY plane:
+      // cross(prev, curr).z > 0 proves strictly COUNTER-CLOCKWISE screen motion (opposite to ZED's CW flow!)
+      const worldCenterB = out.ringB.position
+        .clone()
+        .applyQuaternion(out.groupQuaternion);
+      if (prevScreenPos) {
+        const crossZ =
+          prevScreenPos.x * worldCenterB.y - prevScreenPos.y * worldCenterB.x;
+        const dotXY =
+          prevScreenPos.x * worldCenterB.x + prevScreenPos.y * worldCenterB.y;
+        totalScreenSignedSweep += Math.atan2(crossZ, dotXY);
+      }
+      prevScreenPos = worldCenterB;
+    }
+
+    expect(nhicWrappedOnce).toBe(true); // Completed full 360° orbit along ZED's ring track
+    expect(totalScreenSignedSweep).toBeGreaterThan(Math.PI * 1.5); // Unmistakably counter-clockwise in screen space
+    expect(minClearance).toBeGreaterThan(0.1); // Generous solid clearance across full counter-orbit
+
+    // Verify mathematical Hopf link (|Lk| === 1.00) and solid clearance across all 360° × 360° combinations
+    const outerChain = buildRingCapsuleChain(OUTER_RING_SPEC);
+    const innerChain = buildRingCapsuleChain(INNER_RING_SPEC);
+    const scratchOuter = outerChain.map(() => new THREE.Vector3());
+    const scratchInner = innerChain.map(() => new THREE.Vector3());
+    const identityMat = new THREE.Matrix4();
+    const innerMat = new THREE.Matrix4();
+    const localPos = new THREE.Vector3();
+    const localQuat = new THREE.Quaternion();
+    const unitScale = new THREE.Vector3(1, 1, 1);
+
+    const sampleN = 64;
+    const outerPts: THREE.Vector3[] = [];
+    for (let k = 0; k < sampleN; k++) {
+      const t = (k / sampleN) * Math.PI * 2;
+      outerPts.push(
+        evalRingSpinePoint(
+          t,
+          OUTER_RING_SPEC.majorRadius,
+          OUTER_RING_SPEC.minorRadius,
+          OUTER_RING_SPEC.ovalFullness,
+          new THREE.Vector3()
+        )
+      );
+    }
+
+    const innerLocalPts: THREE.Vector3[] = [];
+    for (let k = 0; k < sampleN; k++) {
+      const t = (k / sampleN) * Math.PI * 2;
+      innerLocalPts.push(
+        evalRingSpinePoint(
+          t,
+          INNER_RING_SPEC.majorRadius,
+          INNER_RING_SPEC.minorRadius,
+          INNER_RING_SPEC.ovalFullness,
+          new THREE.Vector3()
+        )
+      );
+    }
+
+    const rVec = new THREE.Vector3();
+    const crossTmp = new THREE.Vector3();
+
+    for (let pIdx = 0; pIdx < 12; pIdx++) {
+      const phi = (pIdx / 12) * Math.PI * 2;
+      for (let sIdx = 0; sIdx < 4; sIdx++) {
+        const psi = (sIdx / 4) * Math.PI * 2;
+        computeInnerRingOrbitInOuterFrame(
+          OUTER_RING_SPEC,
+          INNER_RING_SPEC,
+          phi,
+          psi,
+          0,
+          0,
+          localPos,
+          localQuat
+        );
+        innerMat.compose(localPos, localQuat, unitScale);
+
+        const contact = evaluateHollowRingClearance(
+          outerChain,
+          innerChain,
+          identityMat,
+          innerMat,
+          OUTER_RING_SPEC.collisionRadius,
+          INNER_RING_SPEC.collisionRadius,
+          scratchOuter,
+          scratchInner
+        );
+        expect(contact.minSurfaceClearance).toBeGreaterThan(0.12);
+
+        // Discrete Gauss linking integral on sampled closed curves (only check 1 spin per phi for speed)
+        if (sIdx === 0) {
+          const innerWorld = innerLocalPts.map((pt) =>
+            pt.clone().applyMatrix4(innerMat)
+          );
+          let integral = 0;
+          for (let i = 0; i < sampleN; i++) {
+            const a0 = outerPts[i];
+            const a1 = outerPts[(i + 1) % sampleN];
+            const da = a1.clone().sub(a0);
+            const ma = a0.clone().add(a1).multiplyScalar(0.5);
+
+            for (let j = 0; j < sampleN; j++) {
+              const b0 = innerWorld[j];
+              const b1 = innerWorld[(j + 1) % sampleN];
+              const db = b1.clone().sub(b0);
+              const mb = b0.clone().add(b1).multiplyScalar(0.5);
+
+              rVec.subVectors(ma, mb);
+              const dist = rVec.length();
+              crossTmp.crossVectors(da, db);
+              integral += rVec.dot(crossTmp) / (dist * dist * dist);
+            }
+          }
+          const absLk = Math.abs(integral / (4 * Math.PI));
+          expect(absLk).toBeGreaterThan(0.97);
+          expect(absLk).toBeLessThan(1.03);
+        }
+      }
+    }
   });
 });

@@ -646,9 +646,10 @@ export function OrthographicViewsDiagram({
 }
 
 /**
- * Motion Diagram Module illustrating continuous interlocking orbital flow
- * using fixed exact projected 3D CAD geometry with silky luminous tracer pulses
- * gliding clockwise along the orbital arrows and staggered pillar cadence.
+ * Motion Diagram Module illustrating counter-rotating interlocking dual orbits:
+ * Outer Ring (ZED) gliding clockwise paired with Inner Ring (NHIC) orbiting
+ * counter-clockwise along ZED's ring track, using fixed exact projected 3D CAD
+ * geometry with opposing silky luminous tracer pulses and staggered pillar cadence.
  */
 export function MotionFlowDiagram({
   focusedRing = null,
@@ -656,6 +657,8 @@ export function MotionFlowDiagram({
 }: BlueprintDiagramProps = {}) {
   const isLight = theme === "light";
   const pillarPrefix = isLight ? "bp-pillar-light" : "bp-pillar";
+  const outerFlowOpacity = focusedRing === "nhic" ? 0.32 : 1;
+  const innerFlowOpacity = focusedRing === "zed" ? 0.32 : 1;
 
   return (
     <div className="flex flex-col items-center">
@@ -663,7 +666,7 @@ export function MotionFlowDiagram({
         viewBox="0 0 180 144"
         className="w-full max-w-[146px] xl:max-w-[166px] h-auto overflow-visible"
         role="img"
-        aria-label="Motion diagram illustrating continuous orbital flow between the outer and inner rings"
+        aria-label="Motion diagram illustrating opposing orbits: outer ring ZED turning clockwise while inner ring NHIC orbits counter-clockwise around ZED"
       >
         <defs>
           <filter id="bpMotionGlow" x="-30%" y="-30%" width="160%" height="160%">
@@ -691,27 +694,44 @@ export function MotionFlowDiagram({
           >
             <path d="M 1 2 L 8 5 L 1 8 Z" fill={isLight ? "#174282" : "#D8EEFF"} />
           </marker>
+          <marker
+            id="bpFlowArrowInner"
+            viewBox="0 0 10 10"
+            refX="7"
+            refY="5"
+            markerWidth="5"
+            markerHeight="5"
+            orient="auto"
+          >
+            <path d="M 1 2 L 8 5 L 1 8 Z" fill={isLight ? "#2E69B8" : "#99D2FF"} />
+          </marker>
         </defs>
 
-        <circle
-          cx="90"
-          cy="72"
-          r="59"
-          fill="none"
-          stroke={isLight ? "#4472B0" : "#72A9E0"}
-          strokeWidth="0.65"
-          strokeDasharray="2.5 3.5"
-          strokeOpacity="0.46"
-          className="bp-orbit-ring-drift"
-        />
+        {/* Outer Clockwise Orbit Track (ZED) */}
+        <g
+          style={{
+            opacity: outerFlowOpacity,
+            transition: "opacity 320ms ease",
+          }}
+        >
+          <circle
+            cx="90"
+            cy="72"
+            r="60"
+            fill="none"
+            stroke={isLight ? "#4472B0" : "#72A9E0"}
+            strokeWidth="0.65"
+            strokeDasharray="2.5 3.5"
+            strokeOpacity="0.46"
+            className="bp-orbit-ring-drift"
+          />
 
-        <g>
           <path
             d="M 102 14 A 58 58 0 0 1 138 35"
             fill="none"
             stroke={isLight ? "#2A5EA8" : "#A5D2FF"}
             strokeWidth="1.1"
-            strokeOpacity="0.62"
+            strokeOpacity="0.66"
             markerEnd="url(#bpFlowArrow)"
           />
           <path
@@ -728,7 +748,7 @@ export function MotionFlowDiagram({
             fill="none"
             stroke={isLight ? "#2A5EA8" : "#A5D2FF"}
             strokeWidth="1.1"
-            strokeOpacity="0.62"
+            strokeOpacity="0.66"
             markerEnd="url(#bpFlowArrow)"
           />
           <path
@@ -739,6 +759,61 @@ export function MotionFlowDiagram({
             strokeLinecap="round"
             filter={isLight ? undefined : "url(#bpTracerGlow)"}
             className="bp-flow-tracer-2"
+          />
+        </g>
+
+        {/* Inner Counter-Clockwise Orbit Track (NHIC orbiting around ZED) */}
+        <g
+          style={{
+            opacity: innerFlowOpacity,
+            transition: "opacity 320ms ease",
+          }}
+        >
+          <circle
+            cx="90"
+            cy="72"
+            r="46"
+            fill="none"
+            stroke={isLight ? "#3B72BD" : "#89C5FA"}
+            strokeWidth="0.6"
+            strokeDasharray="2 3.5"
+            strokeOpacity="0.44"
+            className="bp-orbit-ring-drift-ccw"
+          />
+
+          <path
+            d="M 80.4 27.0 A 46 46 0 0 0 51.0 47.6"
+            fill="none"
+            stroke={isLight ? "#326EC0" : "#8CC9FF"}
+            strokeWidth="1.05"
+            strokeOpacity="0.72"
+            markerEnd="url(#bpFlowArrowInner)"
+          />
+          <path
+            d="M 80.4 27.0 A 46 46 0 0 0 51.0 47.6"
+            fill="none"
+            stroke={isLight ? "#14438A" : "#E8F6FF"}
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            filter={isLight ? undefined : "url(#bpTracerGlow)"}
+            className="bp-flow-tracer-ccw-1"
+          />
+          <path
+            d="M 99.6 117.0 A 46 46 0 0 0 129.0 96.4"
+            fill="none"
+            stroke={isLight ? "#326EC0" : "#8CC9FF"}
+            strokeWidth="1.05"
+            strokeOpacity="0.72"
+            markerEnd="url(#bpFlowArrowInner)"
+          />
+          <path
+            d="M 99.6 117.0 A 46 46 0 0 0 129.0 96.4"
+            fill="none"
+            stroke={isLight ? "#14438A" : "#E8F6FF"}
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            filter={isLight ? undefined : "url(#bpTracerGlow)"}
+            className="bp-flow-tracer-ccw-2"
           />
         </g>
 
@@ -755,7 +830,7 @@ export function MotionFlowDiagram({
           className="text-[10px] font-normal uppercase tracking-[0.22em]"
           style={{ color: isLight ? "#102F5C" : "#CFE6FF" }}
         >
-          Continuous Flow
+          Counter-Orbit Flow
         </p>
         <p
           className="mt-1 text-[8.5px] font-light uppercase tracking-[0.18em]"

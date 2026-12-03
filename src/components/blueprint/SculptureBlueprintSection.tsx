@@ -27,8 +27,8 @@ interface KeySpecificationRow {
 }
 
 const KEY_SPECIFICATIONS: KeySpecificationRow[] = [
-  { label: "Outer Ring (ZED)", value: "Ø 240 mm", ring: "zed" },
-  { label: "Inner Ring (NHIC)", value: "Ø 180 mm", ring: "nhic" },
+  { label: "Outer Ring (ZED)", value: "Ø 240 mm · CW", ring: "zed" },
+  { label: "Inner Ring (NHIC)", value: "Ø 180 mm · CCW", ring: "nhic" },
   { label: "Section Thickness", value: "8 mm / 5 mm" },
   { label: "Material (Concept)", value: "Brushed Metal / Anodized Alloy" },
   { label: "Finish", value: "Satin / High Polish" },
@@ -446,22 +446,57 @@ export function SculptureBlueprintSection({
                   strokeOpacity="0.22"
                 />
 
-                <path
-                  d="M 318 46 A 196 196 0 0 1 408 92"
-                  fill="none"
-                  stroke={pal.svgArrow}
-                  strokeWidth="1.25"
-                  strokeOpacity="0.88"
-                  markerEnd="url(#bpHeroArrow)"
-                />
-                <path
-                  d="M 248 430 A 196 196 0 0 1 164 384"
-                  fill="none"
-                  stroke={pal.svgArrow}
-                  strokeWidth="1.25"
-                  strokeOpacity="0.84"
-                  markerEnd="url(#bpHeroArrow)"
-                />
+                {/* Outer Clockwise Orbit Guides (ZED) */}
+                <g
+                  style={{
+                    opacity: focusedRing === "nhic" ? 0.3 : 1,
+                    transition: "opacity 320ms ease",
+                  }}
+                >
+                  <path
+                    d="M 318 46 A 196 196 0 0 1 408 92"
+                    fill="none"
+                    stroke={pal.svgArrow}
+                    strokeWidth="1.25"
+                    strokeOpacity="0.88"
+                    markerEnd="url(#bpHeroArrow)"
+                  />
+                  <path
+                    d="M 248 430 A 196 196 0 0 1 164 384"
+                    fill="none"
+                    stroke={pal.svgArrow}
+                    strokeWidth="1.25"
+                    strokeOpacity="0.84"
+                    markerEnd="url(#bpHeroArrow)"
+                  />
+                </g>
+
+                {/* Inner Counter-Clockwise Orbit Guides (NHIC around ZED) */}
+                <g
+                  style={{
+                    opacity: focusedRing === "zed" ? 0.3 : 0.88,
+                    transition: "opacity 320ms ease",
+                  }}
+                >
+                  <path
+                    d="M 350.4 409.4 A 176 176 0 0 0 434.7 350.4"
+                    fill="none"
+                    stroke={pal.svgArrow}
+                    strokeWidth="1.05"
+                    strokeDasharray="4 3"
+                    strokeOpacity="0.72"
+                    markerEnd="url(#bpHeroArrow)"
+                  />
+                  <path
+                    d="M 137.8 164.8 A 176 176 0 0 0 121.0 260.4"
+                    fill="none"
+                    stroke={pal.svgArrow}
+                    strokeWidth="1.05"
+                    strokeDasharray="4 3"
+                    strokeOpacity="0.72"
+                    markerEnd="url(#bpHeroArrow)"
+                  />
+                </g>
 
                 <ellipse
                   cx="296"
@@ -551,7 +586,7 @@ export function SculptureBlueprintSection({
               <button
                 type="button"
                 aria-pressed={pinnedRing === "zed"}
-                aria-label="Highlight Outer Ring: ZED, leads with direction, strength, and quiet protection"
+                aria-label="Highlight Outer Ring: ZED, turns clockwise with steady direction, strength, and quiet protection"
                 onClick={() => togglePin("zed")}
                 onMouseEnter={() => setHoveredRing("zed")}
                 onMouseLeave={() => setHoveredRing(null)}
@@ -578,7 +613,7 @@ export function SculptureBlueprintSection({
               <button
                 type="button"
                 aria-pressed={pinnedRing === "nhic"}
-                aria-label="Highlight Inner Ring: NHIC, brings warmth, clarity, and steady assurance within"
+                aria-label="Highlight Inner Ring: NHIC, orbits counter-clockwise around ZED bringing warmth, clarity, and living assurance from within"
                 onClick={() => togglePin("nhic")}
                 onMouseEnter={() => setHoveredRing("nhic")}
                 onMouseLeave={() => setHoveredRing(null)}
@@ -647,7 +682,8 @@ export function SculptureBlueprintSection({
                   className="mt-1 text-[12px] xl:text-[12.5px] font-light leading-[1.55]"
                   style={{ color: pal.body }}
                 >
-                  Leads with direction, strength, and quiet protection.
+                  Turns clockwise with steady direction, strength, and quiet
+                  protection.
                 </p>
               </div>
             </button>
@@ -680,7 +716,8 @@ export function SculptureBlueprintSection({
                   className="mt-1 text-[12px] xl:text-[12.5px] font-light leading-[1.55]"
                   style={{ color: pal.body }}
                 >
-                  Brings warmth, clarity, and steady assurance within.
+                  Orbits counter-clockwise around ZED, bringing warmth, clarity,
+                  and living assurance within.
                 </p>
               </div>
             </button>
@@ -690,9 +727,9 @@ export function SculptureBlueprintSection({
               className="pt-3.5 xl:pt-4 text-[12px] xl:text-[12.5px] font-light leading-[1.64]"
               style={{ color: pal.body }}
             >
-              Interlocked as one inseparable form, ZED sets the direction and
-              shields the journey while NHIC anchors it with assurance, uniting
-              strength and peace in one continuous orbit.
+              Interlocked in opposing orbits, ZED turns clockwise to guide and
+              shield the journey while NHIC glides counter-clockwise along his
+              ring — uniting strength and peace in continuous harmony.
             </p>
           </div>
         </div>
