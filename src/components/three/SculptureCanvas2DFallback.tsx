@@ -470,34 +470,85 @@ export function SculptureCanvas2DFallback({
       ctx.save();
       ctx.globalAlpha = fadeAlpha;
 
-      // Grounded soft studio contact shadow beneath the sculpture
       const isLight = propsRef.current.theme === "light";
-      const shadowY = h * 0.5 + (2.48 / camZ) * focal;
-      const shadowRx = Math.min(w * 0.28, (2.35 / camZ) * focal);
-      const shadowRy = Math.max(12, shadowRx * 0.14);
-      const shadowGrad = ctx.createRadialGradient(
-        w * 0.5,
-        shadowY,
-        shadowRx * 0.08,
-        w * 0.5,
-        shadowY,
-        shadowRx
-      );
-      const shadowOp = ed.atmosphere.shadowOpacity * (isLight ? 0.32 : 0.85);
-      shadowGrad.addColorStop(0, `rgba(20,23,28,${shadowOp.toFixed(2)})`);
-      shadowGrad.addColorStop(1, "rgba(20,23,28,0)");
-      ctx.save();
-      ctx.translate(w * 0.5, shadowY);
-      ctx.scale(1, shadowRy / Math.max(1, shadowRx));
-      ctx.fillStyle = shadowGrad;
-      ctx.beginPath();
-      ctx.arc(0, 0, shadowRx, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
 
       // Build 3D transforms & project both rings into depth-sorted metallic segments
       groupMat.compose(physOut.groupPosition, physOut.groupQuaternion, unitScale);
       drawList.length = 0;
+
+      // Real-time 2-ring accurate studio floor shadow (projects exact live 3D ring spines onto y = floorY)
+      const baseFloorY = -2.66;
+      const drawAccurateRingShadow = (
+        spec: ArchitecturalRingSpec,
+        pose: { position: THREE.Vector3; quaternion: THREE.Quaternion },
+        segCount: number
+      ) => {
+        ringMat.compose(pose.position, pose.quaternion, unitScale);
+        worldMat.multiplyMatrices(groupMat, ringMat);
+
+        const sPts: Array<{ x: number; y: number; h: number; wPx: number }> = [];
+        for (let i = 0; i <= segCount; i++) {
+          const t = (i / segCount) * Math.PI * 2;
+          evalRingSpinePoint(t, spec.majorRadius, spec.minorRadius, spec.ovalFullness, pC);
+          wPos.copy(pC).applyMatrix4(worldMat);
+
+          const hAbove = Math.max(0, wPos.y - baseFloorY);
+          const sxW = wPos.x + hAbove * 0.11;
+          const szW = wPos.z - hAbove * 0.21;
+          const dist = Math.max(1.2, camZ - szW);
+          const persp = focal / dist;
+          const px = w * 0.5 + sxW * persp;
+          const py = h * 0.5 - baseFloorY * persp;
+          const bandPx = Math.max(3, spec.halfWidth * 2 * persp);
+          sPts.push({ x: px, y: py, h: hAbove, wPx: bandPx });
+        }
+
+        const shadowTint = isLight ? [34, 30, 26] : [4, 5, 7];
+        const baseOp = ed.atmosphere.shadowOpacity * (isLight ? 0.42 : 0.72);
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+
+        for (let i = 0; i < segCount; i++) {
+          const a = sPts[i];
+          const b = sPts[i + 1];
+          const hMid = (a.h + b.h) * 0.5;
+          const wMid = (a.wPx + b.wPx) * 0.5;
+          const nearW = Math.pow(Math.max(0, 1 - hMid / 2.25), 1.55);
+          const fullW = Math.pow(Math.max(0, 1 - hMid / 5.8), 0.75);
+          if (fullW <= 0.01) continue;
+
+          // Broad softbox penumbra stroke
+          ctx.strokeStyle = rgbStr(
+            shadowTint[0],
+            shadowTint[1],
+            shadowTint[2],
+            baseOp * fullW * 0.18
+          );
+          ctx.lineWidth = wMid * (1.7 + hMid * 0.42);
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+
+          // Tight near-floor contact core hugging the lower ring arcs
+          if (nearW > 0.02) {
+            ctx.strokeStyle = rgbStr(
+              shadowTint[0],
+              shadowTint[1],
+              shadowTint[2],
+              baseOp * nearW * 0.34
+            );
+            ctx.lineWidth = wMid * (0.95 + hMid * 0.16);
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+          }
+        }
+      };
+
+      drawAccurateRingShadow(OUTER_RING_SPEC, physOut.ringA, 64);
+      drawAccurateRingShadow(INNER_RING_SPEC, physOut.ringB, 52);
 
       const projectRing = (
         spec: ArchitecturalRingSpec,

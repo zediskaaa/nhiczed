@@ -18,6 +18,7 @@ import {
 import { createEvolvablePBRMaterial } from "@/editions/pbr-evolution-shader";
 import type { EvolutionStyleId, SculptureEdition } from "@/editions/types";
 import { cinematicAudio } from "@/lib/cinematic-audio";
+import { createRingContactShadowRig } from "@/lib/ring-contact-shadow";
 import {
   INNER_RING_SPEC,
   OUTER_RING_SPEC,
@@ -114,34 +115,6 @@ function createBrushedTitaniumTexture(): THREE.CanvasTexture {
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.anisotropy = 4;
-  texture.needsUpdate = true;
-  return texture;
-}
-
-function createContactShadowTexture(): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-
-  if (ctx) {
-    const grad = ctx.createRadialGradient(
-      size / 2,
-      size / 2,
-      size * 0.04,
-      size / 2,
-      size / 2,
-      size * 0.5
-    );
-    grad.addColorStop(0, "rgba(0, 0, 0, 0.72)");
-    grad.addColorStop(0.45, "rgba(0, 0, 0, 0.3)");
-    grad.addColorStop(1, "rgba(0, 0, 0, 0)");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-  }
-
-  const texture = new THREE.CanvasTexture(canvas);
   texture.needsUpdate = true;
   return texture;
 }
@@ -418,7 +391,6 @@ export function IntertwinedRingsScene({
     );
 
     const brushedTexture = createBrushedTitaniumTexture();
-    const shadowTexture = createContactShadowTexture();
     const sparkTexture = createSoftSparkTexture();
 
     const initialEd = livePropsRef.current.activeEdition;
@@ -493,20 +465,13 @@ export function IntertwinedRingsScene({
     rippleCoreLight.position.set(0, 0, 0.45);
     scene.add(rippleCoreLight);
 
-    // Grounded Contact Shadows beneath the Ø 240 × 200 mm sculpture footprint
-    const shadowGeo = new THREE.PlaneGeometry(4.2, 0.92);
-    const shadowMat = new THREE.MeshBasicMaterial({
-      map: shadowTexture,
-      transparent: true,
-      opacity: initialEd.atmosphere.shadowOpacity,
-      depthWrite: false,
-    });
-    const leftShadow = new THREE.Mesh(shadowGeo, shadowMat);
-    leftShadow.position.set(-0.55, -2.46, -0.35);
-    const rightShadow = new THREE.Mesh(shadowGeo, shadowMat);
-    rightShadow.position.set(1.05, -2.48, -0.25);
-    scene.add(leftShadow);
-    scene.add(rightShadow);
+    // Real-time physically-aligned dual-ring soft contact shadow projected from the actual 2 rings
+    const contactShadowRig = createRingContactShadowRig(isLowPowerDevice);
+    scene.add(contactShadowRig.floorMesh);
+    const shadowCaptureHidden: THREE.Object3D[] = [
+      particlePoints,
+      backgroundRipple.mesh,
+    ];
 
     // Studio Lighting Rig with PCFSoftShadowMap Key Light
     const fillLight = new THREE.AmbientLight(
@@ -1366,11 +1331,6 @@ export function IntertwinedRingsScene({
       keyLight.position.x = -3.8 + pointerLight.position.x * 0.24;
       keyLight.position.y = 5.8 + pointerLight.position.y * 0.2;
 
-      // Dynamic Contact Shadow Tracking
-      const heightFactor = 1 - physOut.groupPosition.y * 0.55;
-      leftShadow.scale.setScalar(heightFactor);
-      rightShadow.scale.setScalar(heightFactor);
-
       // Smooth Studio Lighting, Atmosphere & Anti-Spoiler Color Gating
       const fromL = fromEdition.lighting;
       const toL = editionForMotion.lighting;
@@ -1423,16 +1383,29 @@ export function IntertwinedRingsScene({
         envColorBlend
       );
 
-      const themeShadowScale = desiredTheme === "light" ? 0.52 : 1.0;
-      shadowMat.opacity =
+      const baseShadowOpacity =
         THREE.MathUtils.lerp(
           fromEdition.atmosphere.shadowOpacity,
           editionForMotion.atmosphere.shadowOpacity,
           envColorBlend
-        ) *
-        Math.min(1, heightFactor) *
-        eShadow *
-        themeShadowScale;
+        ) * eShadow;
+
+      tmpGlowCol
+        .set(fromEdition.primaryMaterial.color)
+        .lerp(dstGlowCol.set(editionForMotion.primaryMaterial.color), envColorBlend);
+      contactShadowRig.update({
+        renderer,
+        scene,
+        sculptureGroup,
+        ringAMesh,
+        ringBMesh,
+        hiddenDuringCapture: shadowCaptureHidden,
+        theme: desiredTheme,
+        editionTintHex: `#${tmpGlowCol.getHexString()}`,
+        baseOpacity: baseShadowOpacity,
+        pointerShiftX: pointerLight.position.x,
+        pointerShiftY: pointerLight.position.y,
+      });
 
       if (dimOverlayRef.current) {
         if (entranceFrame) {
@@ -1549,14 +1522,12 @@ export function IntertwinedRingsScene({
       innerHaloGeometry.dispose();
       particleGeo.dispose();
       backgroundRipple.dispose();
-      shadowGeo.dispose();
+      contactShadowRig.dispose();
       handleA.material.dispose();
       handleB.material.dispose();
       handleInner.material.dispose();
       particleMat.dispose();
-      shadowMat.dispose();
       brushedTexture.dispose();
-      shadowTexture.dispose();
       sparkTexture.dispose();
       darkEnvTexture.dispose();
       lightEnvTexture.dispose();
