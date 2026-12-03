@@ -13,6 +13,8 @@ export type BlueprintFocusedRing = "nhic" | "zed" | null;
 
 export interface BlueprintRingCanvasProps {
   focusedRing: BlueprintFocusedRing;
+  /** Runs the WebGL animation loop only while the Concept sheet is open. */
+  isActive?: boolean;
   /**
    * Direct zero-re-render callback streaming live projected SVG viewBox (600×492)
    * anchor coordinates on the moving Outer Ring (ZED) and Inner Ring (NHIC).
@@ -128,16 +130,24 @@ const BLUEPRINT_FRAGMENT_SHADER = /* glsl */ `
 
 export function BlueprintRingCanvas({
   focusedRing,
+  isActive = true,
   onAnchorsFrame,
 }: BlueprintRingCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const focusedRef = useRef<BlueprintFocusedRing>(focusedRing);
+  const isActiveRef = useRef<boolean>(isActive);
+  const setLoopActiveRef = useRef<((active: boolean) => void) | null>(null);
   const anchorsCallbackRef = useRef(onAnchorsFrame);
   const [webglFallback, setWebglFallback] = useState(false);
 
   useEffect(() => {
     focusedRef.current = focusedRing;
   }, [focusedRing]);
+
+  useEffect(() => {
+    isActiveRef.current = isActive;
+    setLoopActiveRef.current?.(isActive);
+  }, [isActive]);
 
   useEffect(() => {
     anchorsCallbackRef.current = onAnchorsFrame;
@@ -387,7 +397,7 @@ export function BlueprintRingCanvas({
     };
     motionQuery.addEventListener("change", onMotionChange);
 
-    let isVisible = false;
+    let isVisible = isActiveRef.current;
     let rafId: number | null = null;
     let elapsed = 0;
     let flowAngle = 0;
@@ -440,20 +450,19 @@ export function BlueprintRingCanvas({
       rafId = requestAnimationFrame(renderFrame);
     };
 
-    const intersectionObserver = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        isVisible = Boolean(entry?.isIntersecting);
-        if (isVisible) {
-          startLoop();
-        } else if (rafId !== null) {
-          cancelAnimationFrame(rafId);
-          rafId = null;
-        }
-      },
-      { threshold: 0.05 }
-    );
-    intersectionObserver.observe(container);
+    const setLoopActive = (active: boolean) => {
+      isVisible = active;
+      if (active) {
+        updateSize();
+        syncLiveAnchors(0.016, true);
+        renderer.render(scene, camera);
+        startLoop();
+      } else if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    };
+    setLoopActiveRef.current = setLoopActive;
 
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
@@ -470,10 +479,13 @@ export function BlueprintRingCanvas({
     // Render one clean initial frame immediately so first paint is never blank
     syncLiveAnchors(0.016, true);
     renderer.render(scene, camera);
+    if (isVisible) {
+      startLoop();
+    }
 
     return () => {
+      setLoopActiveRef.current = null;
       if (rafId !== null) cancelAnimationFrame(rafId);
-      intersectionObserver.disconnect();
       resizeObserver.disconnect();
       motionQuery.removeEventListener("change", onMotionChange);
       document.removeEventListener("visibilitychange", onVisibilityChange);

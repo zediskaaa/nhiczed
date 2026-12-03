@@ -9,22 +9,23 @@
   }
 
   html {
+    height: 100dvh;
+    overflow: hidden;
     background-color: var(--surface-void);
     color: var(--text-primary);
     color-scheme: dark;
-    scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
 
   body {
-    min-height: 100dvh;
+    height: 100dvh;
     margin: 0;
     background-color: var(--surface-void);
     color: var(--text-primary);
     font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
-    overflow-x: hidden;
+    overflow: hidden;
   }
 
   ::selection {

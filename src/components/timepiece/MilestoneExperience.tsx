@@ -31,11 +31,6 @@ import type { PersistedMilestoneGuessRecord } from "@/guess/types";
 import { useTimepieceState } from "@/hooks/useTimepieceState";
 import { cinematicAudio } from "@/lib/cinematic-audio";
 import {
-  cancelSmoothScroll,
-  smoothScrollToElement,
-  smoothScrollToY,
-} from "@/lib/smooth-scroll";
-import {
   breakDownSeconds,
   type MilestoneIdentity,
 } from "@/lib/timepiece-engine";
@@ -295,6 +290,7 @@ export function MilestoneExperience() {
 
   // --- Celebration Experience, Guess Flow & Full Celebrate Again Replay Pipeline ---
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isConceptOpen, setIsConceptOpen] = useState(false);
   const [isConcludingGracefully, setIsConcludingGracefully] = useState(false);
   const [replayCount, setReplayCount] = useState(0);
   const [lockedModalMilestone, setLockedModalMilestone] =
@@ -303,6 +299,7 @@ export function MilestoneExperience() {
     useState<PersistedMilestoneGuessRecord | null>(null);
 
   const celebrateButtonRef = useRef<HTMLButtonElement>(null);
+  const conceptButtonRef = useRef<HTMLButtonElement>(null);
   const wordmarkRef = useRef<HTMLHeadingElement>(null);
   const gracefulCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null
@@ -552,23 +549,44 @@ export function MilestoneExperience() {
 
   useEffect(() => {
     return () => {
-      cancelSmoothScroll();
       if (gracefulCloseTimerRef.current) {
         clearTimeout(gracefulCloseTimerRef.current);
       }
     };
   }, []);
 
-  const handleScrollToConcept = useCallback(
-    (e: React.MouseEvent<HTMLAnchorElement>) => {
-      e.preventDefault();
-      smoothScrollToElement("concept-blueprint", 1080);
-    },
-    []
-  );
+  // Automatically close the Blueprint Concept view if a celebration/guess/evolution starts
+  useEffect(() => {
+    if (
+      isConceptOpen &&
+      (isGuessOverlayOpen || isEvolutionActive || isModalOpen)
+    ) {
+      setIsConceptOpen(false);
+    }
+  }, [isConceptOpen, isGuessOverlayOpen, isEvolutionActive, isModalOpen]);
+
+  // Allow pressing Escape to glide smoothly back from Concept to the 2 Rings
+  useEffect(() => {
+    if (!isConceptOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setIsConceptOpen(false);
+        requestAnimationFrame(() => conceptButtonRef.current?.focus());
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isConceptOpen]);
+
+  const handleOpenConcept = useCallback(() => {
+    if (isEvolutionActive || isGuessOverlayOpen || isModalOpen) return;
+    setIsConceptOpen(true);
+  }, [isEvolutionActive, isGuessOverlayOpen, isModalOpen]);
 
   const handleBackToRings = useCallback(() => {
-    smoothScrollToY(0, 1080);
+    setIsConceptOpen(false);
+    requestAnimationFrame(() => conceptButtonRef.current?.focus());
   }, []);
 
   // Dev Studio Callbacks
@@ -684,10 +702,24 @@ export function MilestoneExperience() {
     <div
       data-mode={snapshot.mode}
       data-milestone={snapshot.milestone.kind}
-      className="relative w-full min-h-dvh bg-[#080A0C]"
+      className="relative w-full h-dvh overflow-hidden bg-[#080A0C]"
     >
-      {/* Interactive Full-Viewport 3D Kinetic Timepiece Hero */}
-      <section className="scene-backdrop relative min-h-dvh w-full flex flex-col overflow-hidden select-none">
+      {/* Interactive Full-Viewport 3D Kinetic Timepiece Hero (locked 100dvh, zero manual page scroll) */}
+      <section
+        aria-hidden={isConceptOpen}
+        className={`scene-backdrop absolute inset-0 h-full w-full flex flex-col overflow-hidden select-none will-change-[transform,opacity] ${
+          isConceptOpen ? "pointer-events-none" : "pointer-events-auto"
+        }`}
+        style={{
+          transitionProperty: "transform, opacity",
+          transitionDuration: "860ms, 700ms",
+          transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+          transform: isConceptOpen
+            ? "translate3d(0, -8%, 0) scale(0.965)"
+            : "translate3d(0, 0, 0) scale(1)",
+          opacity: isConceptOpen ? 0.32 : 1,
+        }}
+      >
       {/* Interactive Full-Viewport 3D Kinetic Sculpture (mounts post-hydration so Frame 0 opens on exact authoritative edition) */}
       {isHydrated ? (
         <IntertwinedRingsScene
@@ -848,22 +880,27 @@ export function MilestoneExperience() {
         </div>
       </main>
 
-      {/* Whisper-Subtle Scroll Affordance to the Blueprint Concept Sheet (hidden during cinematics) */}
+      {/* Whisper-Subtle Button Trigger for the Full-Screen Blueprint Concept Sheet */}
       <div
-        aria-hidden={isCinematicHudHidden}
+        aria-hidden={isCinematicHudHidden || isConceptOpen}
         className={`${
-          isCinematicHudHidden ? "pointer-events-none" : "pointer-events-auto"
+          isCinematicHudHidden || isConceptOpen
+            ? "pointer-events-none"
+            : "pointer-events-auto"
         } relative z-10 pb-5 flex justify-center transition-all duration-500`}
         style={{
           opacity: isCinematicHudHidden ? 0 : 1,
           visibility: isHudVisibilityRemoved ? "hidden" : "visible",
         }}
       >
-        <a
-          href="#concept-blueprint"
-          onClick={handleScrollToConcept}
-          tabIndex={isCinematicHudHidden ? -1 : 0}
-          aria-label="Scroll smoothly to Sculpture Blueprint Concept"
+        <button
+          ref={conceptButtonRef}
+          type="button"
+          onClick={handleOpenConcept}
+          aria-expanded={isConceptOpen}
+          aria-controls="concept-blueprint"
+          tabIndex={isCinematicHudHidden || isConceptOpen ? -1 : 0}
+          aria-label="Open Sculpture Blueprint Concept"
           className="group inline-flex flex-col items-center gap-1 min-h-[44px] px-5 justify-center text-[9.5px] font-light uppercase tracking-[0.28em] text-[var(--text-muted)]/60 hover:text-[var(--text-primary)]/95 transition-colors duration-300 cursor-pointer"
         >
           <span>Concept</span>
@@ -873,12 +910,15 @@ export function MilestoneExperience() {
             aria-hidden="true"
             className="transition-transform duration-300 group-hover:translate-y-0.5"
           />
-        </a>
+        </button>
       </div>
       </section>
 
-      {/* Functional Blueprint-Inspired Concept Section — "The Intertwined Rings" */}
-      <SculptureBlueprintSection onBackToRings={handleBackToRings} />
+      {/* Full-Screen Blueprint Concept Sheet — Slides smoothly up via Concept button (zero manual scroll) */}
+      <SculptureBlueprintSection
+        isOpen={isConceptOpen}
+        onBackToRings={handleBackToRings}
+      />
 
       {/* Luxury Guess the Color Experience (First reveal only, conceals upcoming edition) */}
       <GuessColorOverlay

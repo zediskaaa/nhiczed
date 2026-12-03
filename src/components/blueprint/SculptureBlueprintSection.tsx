@@ -11,7 +11,6 @@ import {
   OrthographicViewsDiagram,
 } from "@/components/blueprint/BlueprintDiagrams";
 import type { BlueprintFocusedRing } from "@/components/blueprint/BlueprintRingCanvas";
-import { smoothScrollToY } from "@/lib/smooth-scroll";
 
 const BlueprintRingCanvas = dynamic(
   () =>
@@ -35,61 +34,62 @@ const KEY_SPECIFICATIONS: KeySpecificationRow[] = [
 ];
 
 export interface SculptureBlueprintSectionProps {
-  /** Smoothly returns the viewport back up to the Hero 3D Two-Ring Sculpture. */
-  onBackToRings?: () => void;
+  /** Controls the silky full-screen slide-up presentation (zero manual page scrolling). */
+  isOpen: boolean;
+  /** Smoothly glides the Blueprint sheet back down to reveal the Hero 3D Two-Ring Sculpture. */
+  onBackToRings: () => void;
 }
 
 /**
  * Functional Blueprint-Inspired Concept Section — "The Intertwined Rings"
  * ----------------------------------------------------------------------------
- * Engineered to fit cleanly inside a single desktop viewport (no extra scrolling
- * needed once opened) while stacking fluidly on smaller screens. Combines a
- * real-time clockwise-flowing 3D GLSL wireframe canvas, live-tracked ZED (Outer)
- * and NHIC (Inner) callouts, exact 3D orthographic views, continuous-flow motion
- * diagram, cutaway cross-section profile, and key specifications.
+ * Full-screen architectural CAD concept sheet presented via a silky GPU-composited
+ * slide transition triggered strictly by the Concept / Back to Rings controls
+ * (no accidental manual page scrolling).
  */
 export function SculptureBlueprintSection({
+  isOpen,
   onBackToRings,
-}: SculptureBlueprintSectionProps = {}) {
+}: SculptureBlueprintSectionProps) {
   const sectionRef = useRef<HTMLElement>(null);
+  const backButtonRef = useRef<HTMLButtonElement>(null);
   const outerLeaderRef = useRef<SVGPolylineElement>(null);
   const outerDotRef = useRef<SVGCircleElement>(null);
   const innerLeaderRef = useRef<SVGPolylineElement>(null);
   const innerDotRef = useRef<SVGCircleElement>(null);
 
-  const [isRevealed, setIsRevealed] = useState(false);
+  const [isFullyHidden, setIsFullyHidden] = useState(!isOpen);
   const [hoveredRing, setHoveredRing] = useState<BlueprintFocusedRing>(null);
   const [pinnedRing, setPinnedRing] = useState<BlueprintFocusedRing>(null);
 
   const focusedRing: BlueprintFocusedRing = hoveredRing ?? pinnedRing;
 
+  // Manage visibility cleanly after close glide completes so hidden sheet stays out of tab order
   useEffect(() => {
-    const el = sectionRef.current;
-    if (!el) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          setIsRevealed(true);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.08 }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+    if (isOpen) {
+      setIsFullyHidden(false);
+      if (sectionRef.current) {
+        sectionRef.current.scrollTop = 0;
+      }
+      const focusTimer = setTimeout(() => {
+        backButtonRef.current?.focus({ preventScroll: true });
+      }, 420);
+      return () => clearTimeout(focusTimer);
+    }
+    const hideTimer = setTimeout(() => {
+      setIsFullyHidden(true);
+      setHoveredRing(null);
+      setPinnedRing(null);
+    }, 860);
+    return () => clearTimeout(hideTimer);
+  }, [isOpen]);
 
   const togglePin = (ring: "nhic" | "zed") => {
     setPinnedRing((current) => (current === ring ? null : ring));
   };
 
   const handleReturnToRings = useCallback(() => {
-    if (onBackToRings) {
-      onBackToRings();
-    } else {
-      smoothScrollToY(0, 1080);
-    }
+    onBackToRings();
   }, [onBackToRings]);
 
   // Zero-re-render live tracking of leader dots onto the clockwise-orbiting 3D rings
@@ -128,23 +128,26 @@ export function SculptureBlueprintSection({
     <section
       ref={sectionRef}
       id="concept-blueprint"
+      role="region"
       aria-labelledby="blueprint-section-title"
-      className="blueprint-surface relative w-full lg:h-[100dvh] lg:min-h-[680px] overflow-hidden border-t border-[#84C2FF]/16 text-[#EBF5FF] flex flex-col"
+      aria-hidden={!isOpen}
+      className={`blueprint-surface fixed inset-0 z-30 w-full h-[100dvh] overflow-y-auto lg:overflow-hidden border-t border-[#84C2FF]/20 text-[#EBF5FF] flex flex-col will-change-transform ${
+        isOpen ? "pointer-events-auto" : "pointer-events-none"
+      }`}
+      style={{
+        transitionProperty: "transform, opacity",
+        transitionDuration: "860ms, 520ms",
+        transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+        transform: isOpen ? "translate3d(0, 0, 0)" : "translate3d(0, 100%, 0)",
+        opacity: isOpen ? 1 : 0.96,
+        visibility: isFullyHidden && !isOpen ? "hidden" : "visible",
+        boxShadow: isOpen ? "0 -24px 80px rgba(2, 8, 22, 0.72)" : "none",
+      }}
     >
-      {/* Silky top tonal bridge from the dark hero obsidian studio into the navy blueprint board */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-20"
-        style={{
-          background:
-            "linear-gradient(180deg, rgba(8, 10, 12, 0.88) 0%, rgba(5, 17, 38, 0) 100%)",
-        }}
-      />
-
       {/* Restrained vignette framing the architectural sheet */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
+        className="pointer-events-none fixed inset-0"
         style={{
           background:
             "radial-gradient(ellipse 84% 80% at 50% 48%, rgba(8, 28, 66, 0) 56%, rgba(2, 8, 20, 0.62) 100%)",
@@ -152,11 +155,14 @@ export function SculptureBlueprintSection({
       />
 
       <div
-        className="relative z-10 w-full flex-1 min-h-0 max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-10 py-8 sm:py-10 lg:py-5 xl:py-6 flex flex-col justify-between will-change-[opacity,transform] transition-all duration-[1050ms]"
+        className="relative z-10 w-full flex-1 min-h-0 max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-10 py-8 sm:py-10 lg:py-5 xl:py-6 flex flex-col justify-between will-change-[opacity,transform]"
         style={{
+          transitionProperty: "opacity, transform",
+          transitionDuration: isOpen ? "780ms" : "360ms",
+          transitionDelay: isOpen ? "120ms" : "0ms",
           transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-          opacity: isRevealed ? 1 : 0,
-          transform: isRevealed ? "translate3d(0, 0, 0)" : "translate3d(0, 24px, 0)",
+          opacity: isOpen ? 1 : 0,
+          transform: isOpen ? "translate3d(0, 0, 0)" : "translate3d(0, 22px, 0)",
         }}
       >
         {/* ================= TOP ARCHITECTURAL TITLE HEADER ================= */}
@@ -167,7 +173,9 @@ export function SculptureBlueprintSection({
             </p>
 
             <button
+              ref={backButtonRef}
               type="button"
+              tabIndex={isOpen ? 0 : -1}
               onClick={handleReturnToRings}
               aria-label="Back to the 3D Intertwined Rings"
               className="group inline-flex items-center gap-2 min-h-[36px] px-3.5 sm:px-4 rounded-full text-[9.5px] sm:text-[10px] font-light uppercase tracking-[0.22em] text-[#CFE7FF] hover:text-white transition-all duration-300 cursor-pointer"
@@ -414,6 +422,7 @@ export function SculptureBlueprintSection({
               <div className="relative z-10 w-full h-full">
                 <BlueprintRingCanvas
                   focusedRing={focusedRing}
+                  isActive={isOpen}
                   onAnchorsFrame={handleAnchorsFrame}
                 />
               </div>

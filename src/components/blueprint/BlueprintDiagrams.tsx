@@ -617,20 +617,22 @@ export function MotionFlowDiagram() {
 
 /**
  * Isometric Cutaway Cross-Section Detail (Section A-A)
- * depicting Outer Ring (t = 8 mm) and Inner Ring (t = 5 mm) chamfered profiles with CAD hatching.
+ * depicting the exact smooth rounded-oblong architectural ring profiles
+ * (ZED Outer Frame: 18 mm × 8 mm; NHIC Inner Core: 11.25 mm × 5 mm, exact 8:5 ratio)
+ * with tangential curved walls and CAD section hatching.
  */
 export function CrossSectionDetailDiagram() {
   return (
     <div className="flex flex-col items-center w-full">
       <svg
-        viewBox="0 0 232 144"
-        className="w-full max-w-[196px] xl:max-w-[220px] h-auto overflow-visible"
+        viewBox="0 0 236 144"
+        className="w-full max-w-[198px] xl:max-w-[222px] h-auto overflow-visible"
         role="img"
-        aria-label="Cross-section profile detail Section A-A: ZED Outer Frame thickness 8 millimeters, NHIC Inner Core thickness 5 millimeters"
+        aria-label="Cross-section profile detail Section A-A: ZED Outer Frame smooth oblong thickness 8 millimeters, NHIC Inner Core smooth oblong thickness 5 millimeters"
       >
         <defs>
           <filter id="bpSectionGlow" x="-25%" y="-25%" width="150%" height="150%">
-            <feGaussianBlur stdDeviation="2.2" result="blur" />
+            <feGaussianBlur stdDeviation="2.1" result="blur" />
             <feMerge>
               <feMergeNode in="blur" />
               <feMergeNode in="SourceGraphic" />
@@ -647,54 +649,76 @@ export function CrossSectionDetailDiagram() {
           </pattern>
           <linearGradient id="bpBodyFade" x1="0%" y1="0%" x2="100%" y2="0%">
             <stop offset="0%" stopColor="#5AA4FF" stopOpacity="0.02" />
-            <stop offset="55%" stopColor="#6FB4FF" stopOpacity="0.22" />
+            <stop offset="52%" stopColor="#6FB4FF" stopOpacity="0.22" />
             <stop offset="100%" stopColor="#9ED2FF" stopOpacity="0.34" />
           </linearGradient>
         </defs>
 
-        {/* ================= UPPER SECTION: OUTER RING (t = 8 mm) ================= */}
+        {/* ================= UPPER SECTION: ZED OUTER FRAME (18 × 8 mm SMOOTH OBLONG) ================= */}
         <g filter="url(#bpSectionGlow)">
+          {/* Smooth curved oblong tube shell meeting exact top (124.7, 34.1) & bottom (107.3, 57.9) tangents */}
           <path
-            d="M 14 26 Q 78 14 134 29 L 116 47 Q 68 35 14 44 Z"
+            d="M 14 40 Q 70 25 124.7 34.1 L 107.3 57.9 Q 58 49 14 63 Z"
             fill="url(#bpBodyFade)"
-            stroke="#A5D2FF"
+            stroke="none"
+          />
+          {/* Top & bottom continuous smooth silhouette contours */}
+          <path
+            d="M 14 40 Q 70 25 124.7 34.1"
+            fill="none"
+            stroke="#AED7FF"
+            strokeWidth="1.0"
+            strokeOpacity="0.88"
+          />
+          <path
+            d="M 14 63 Q 58 49 107.3 57.9"
+            fill="none"
+            stroke="#8AC2FC"
             strokeWidth="0.95"
-            strokeOpacity="0.85"
+            strokeOpacity="0.78"
           />
+          {/* Smooth curved longitudinal meridian guides tracing the rounded oblong surface */}
           <path
-            d="M 14 44 Q 68 35 116 47 L 116 74 Q 68 62 14 68 Z"
-            fill="url(#bpBodyFade)"
-            stroke="#82BCFA"
-            strokeWidth="0.9"
-            strokeOpacity="0.7"
-          />
-          <path
-            d="M 24 34 Q 76 24 125 38"
+            d="M 18 48 Q 66 35 104 44"
             fill="none"
             stroke="#9FD0FF"
             strokeWidth="0.55"
-            strokeOpacity="0.45"
+            strokeOpacity="0.46"
           />
           <path
-            d="M 20 56 Q 70 48 116 60"
+            d="M 16 55 Q 60 43 97.5 53.5"
             fill="none"
             stroke="#85BDF8"
-            strokeWidth="0.55"
-            strokeOpacity="0.38"
+            strokeWidth="0.65"
+            strokeOpacity="0.58"
           />
-          <path
-            d="M 116 47 L 134 29 Q 138 30 138 35 L 138 54 Q 138 59 134 61 L 116 74 Z"
+          {/* Exact smooth oblong hatched cut face (Section A-A, ZED t = 8 mm) */}
+          <ellipse
+            cx="116"
+            cy="46"
+            rx="20"
+            ry="10"
+            transform="rotate(-22 116 46)"
+            fill="#071B3E"
+            fillOpacity="0.72"
+          />
+          <ellipse
+            cx="116"
+            cy="46"
+            rx="20"
+            ry="10"
+            transform="rotate(-22 116 46)"
             fill="url(#bpCadHatch)"
             stroke="#EFF8FF"
             strokeWidth="1.25"
           />
         </g>
 
-        <line x1="142" y1="30" x2="154" y2="30" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
-        <line x1="142" y1="60" x2="154" y2="60" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
-        <line x1="148" y1="31" x2="148" y2="59" stroke="#B6DAFF" strokeWidth="0.85" />
-        <circle cx="148" cy="31" r="1.2" fill="#DDF0FF" />
-        <circle cx="148" cy="59" r="1.2" fill="#DDF0FF" />
+        <line x1="138" y1="34.1" x2="154" y2="34.1" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
+        <line x1="138" y1="57.9" x2="154" y2="57.9" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
+        <line x1="148" y1="35.1" x2="148" y2="56.9" stroke="#B6DAFF" strokeWidth="0.85" />
+        <circle cx="148" cy="35.1" r="1.2" fill="#DDF0FF" />
+        <circle cx="148" cy="56.9" r="1.2" fill="#DDF0FF" />
         <text
           x="160"
           y="44"
@@ -716,35 +740,62 @@ export function CrossSectionDetailDiagram() {
           ZED · OUTER FRAME
         </text>
 
-        {/* ================= LOWER SECTION: INNER RING (t = 5 mm) ================= */}
+        {/* ================= LOWER SECTION: NHIC INNER CORE (11.25 × 5 mm SMOOTH OBLONG, EXACT 5:8 RATIO) ================= */}
         <g filter="url(#bpSectionGlow)">
+          {/* Smooth curved oblong tube shell meeting exact top (121.4, 98.6) & bottom (110.6, 113.4) tangents */}
           <path
-            d="M 28 96 Q 78 82 128 94 L 116 105 Q 72 95 28 106 Z"
+            d="M 28 103 Q 76 92 121.4 98.6 L 110.6 113.4 Q 68 107 28 117 Z"
             fill="url(#bpBodyFade)"
-            stroke="#A5D2FF"
+            stroke="none"
+          />
+          <path
+            d="M 28 103 Q 76 92 121.4 98.6"
+            fill="none"
+            stroke="#AED7FF"
+            strokeWidth="0.95"
+            strokeOpacity="0.85"
+          />
+          <path
+            d="M 28 117 Q 68 107 110.6 113.4"
+            fill="none"
+            stroke="#8AC2FC"
             strokeWidth="0.9"
-            strokeOpacity="0.82"
+            strokeOpacity="0.74"
           />
           <path
-            d="M 28 106 Q 72 95 116 105 L 116 122 Q 72 112 28 122 Z"
-            fill="url(#bpBodyFade)"
-            stroke="#82BCFA"
-            strokeWidth="0.85"
-            strokeOpacity="0.65"
+            d="M 30 110 Q 72 100 104.4 110.7"
+            fill="none"
+            stroke="#85BDF8"
+            strokeWidth="0.6"
+            strokeOpacity="0.54"
           />
-          <path
-            d="M 116 105 L 128 94 Q 131 95 131 99 L 131 111 Q 131 114 128 116 L 116 122 Z"
+          {/* Exact smooth oblong hatched cut face (Section A-A, NHIC t = 5 mm) */}
+          <ellipse
+            cx="116"
+            cy="106"
+            rx="12.5"
+            ry="6.25"
+            transform="rotate(-22 116 106)"
+            fill="#071B3E"
+            fillOpacity="0.72"
+          />
+          <ellipse
+            cx="116"
+            cy="106"
+            rx="12.5"
+            ry="6.25"
+            transform="rotate(-22 116 106)"
             fill="url(#bpCadHatch)"
             stroke="#EFF8FF"
             strokeWidth="1.2"
           />
         </g>
 
-        <line x1="136" y1="95" x2="154" y2="95" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
-        <line x1="136" y1="115" x2="154" y2="115" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
-        <line x1="148" y1="96" x2="148" y2="114" stroke="#B6DAFF" strokeWidth="0.85" />
-        <circle cx="148" cy="96" r="1.2" fill="#DDF0FF" />
-        <circle cx="148" cy="114" r="1.2" fill="#DDF0FF" />
+        <line x1="136" y1="98.6" x2="154" y2="98.6" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
+        <line x1="136" y1="113.4" x2="154" y2="113.4" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
+        <line x1="148" y1="99.6" x2="148" y2="112.4" stroke="#B6DAFF" strokeWidth="0.85" />
+        <circle cx="148" cy="99.6" r="1.2" fill="#DDF0FF" />
+        <circle cx="148" cy="112.4" r="1.2" fill="#DDF0FF" />
         <text
           x="160"
           y="104"
