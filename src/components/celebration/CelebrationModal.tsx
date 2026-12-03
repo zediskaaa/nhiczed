@@ -155,7 +155,7 @@ export function CelebrationModal({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="relative z-10 w-full max-w-[440px] my-auto rounded-[30px] overflow-hidden outline-none transition-all duration-[640ms]"
+        className="relative z-10 w-full max-w-[388px] my-auto rounded-[28px] overflow-hidden outline-none transition-all duration-[640ms]"
         style={{
           transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)",
           background: theme.glassSurfaceBg,

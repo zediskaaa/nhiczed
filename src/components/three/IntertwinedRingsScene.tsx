@@ -4,13 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import {
   EVOLUTION_STYLE_MODULES,
+  EVOLUTION_TIMING_CONSTANTS,
   IDLE_EVOLUTION_FRAME,
   evaluateRewindFrame,
   type EvolutionFrameKinematics,
 } from "@/editions/evolution-choreography";
 import { createEvolvablePBRMaterial } from "@/editions/pbr-evolution-shader";
 import type { EvolutionStyleId, SculptureEdition } from "@/editions/types";
-import { playTransformationImpactChime } from "@/lib/cinematic-audio";
+import { cinematicAudio } from "@/lib/cinematic-audio";
 import {
   DEFAULT_RING_SPEC,
   InterlockedSculpturePhysics,
@@ -25,6 +26,8 @@ export interface SculptureSequenceCommand {
   fromEdition: SculptureEdition;
   toEdition: SculptureEdition;
   styleOverride?: EvolutionStyleId | null;
+  /** Optional dev playback speed multiplier (default 1.0, e.g. 0.5 for slow-motion QA). */
+  playbackRate?: number;
 }
 
 export interface IntertwinedRingsSceneProps {
@@ -348,8 +351,12 @@ function createOrbitalParticleData(count: number): OrbitalParticleData {
   };
 }
 
-const REWIND_DURATION_MS = 2300;
-const ANTICIPATION_HOLD_MS = 780;
+function wrapSignedAngle(rad: number): number {
+  const twoPi = Math.PI * 2;
+  let wrapped = ((rad + Math.PI) % twoPi + twoPi) % twoPi - Math.PI;
+  if (Math.abs(wrapped) < 1e-4) wrapped = 0;
+  return wrapped;
+}
 
 export function IntertwinedRingsScene({
   mode,
@@ -746,20 +753,21 @@ export function IntertwinedRingsScene({
     };
     motionQuery.addEventListener("change", onMotionPrefChange);
 
-    // --- Sequence & Edition Orchestrator (Rewind -> Anticipation -> 6-Phase Evolution -> Reveal) ---
+    // --- Single Authoritative Continuous Timeline Controller (Zero Dead Pauses, Zero Double-Starts) ---
     let appliedCommandId = -1;
     let appliedEditionId = initialEd.id;
     let activeCommandKind: SculptureSequenceCommand["kind"] | null = null;
-    let activeStage: "none" | "rewind" | "anticipation" | "forward-evolve" = "none";
-    let stageElapsedMs = 0;
-    let forwardDurationMs = initialEd.evolutionDurationMs;
+    let isTimelineActive = false;
+    let timelineElapsedSec = 0;
+    let rewindDurationSec = 0;
+    let forwardDurationSec: number = EVOLUTION_TIMING_CONSTANTS.STANDARD_FORWARD_SEC;
+    let timelinePlaybackRate = 1.0;
     let forwardStyle: EvolutionStyleId = initialEd.evolutionStyle;
     let fromEdition: SculptureEdition = initialEd;
     let toEdition: SculptureEdition = initialEd;
-    let impactSoundFired = false;
     let revealReadyFired = false;
 
-    // Residual smoothed cinematic offsets so returning to resting poise is 100% seamless
+    // Residual smoothed cinematic offsets for zero-snap settling into ambient
     let smoothCinYaw = 0;
     let smoothCinPitch = 0;
     let smoothCinSpread = 0;
@@ -780,7 +788,7 @@ export function IntertwinedRingsScene({
     );
 
     const applyInstantEdition = (ed: SculptureEdition) => {
-      activeStage = "none";
+      isTimelineActive = false;
       activeCommandKind = null;
       fromEdition = ed;
       toEdition = ed;
@@ -802,52 +810,12 @@ export function IntertwinedRingsScene({
         "aria-label",
         `Interactive 3D intertwined sculpture — ${ed.name}`
       );
+      // Wrap completed 2π revolution cleanly to 0 rad so the sculpture NEVER spins backwards!
+      smoothCinYaw = wrapSignedAngle(smoothCinYaw);
       if (isCinematicLocked()) {
         physics.resetInteractionVelocities();
         interactionState = "returning-to-ambient";
         setCursorMode("grab");
-      }
-    };
-
-    const startForwardStage = () => {
-      activeStage = "forward-evolve";
-      stageElapsedMs = 0;
-      impactSoundFired = false;
-      revealReadyFired = false;
-      interactionState = "evolving";
-      setCursorMode("default");
-      physics.resetInteractionVelocities();
-
-      const styleMod = EVOLUTION_STYLE_MODULES[forwardStyle];
-      handleA.setTransitionPair(
-        fromEdition.primaryMaterial,
-        toEdition.primaryMaterial,
-        toEdition.evolutionEdgeColor,
-        toEdition.impactColor,
-        styleMod.shaderStyleIndex,
-        0
-      );
-      handleB.setTransitionPair(
-        fromEdition.secondaryMaterial,
-        toEdition.secondaryMaterial,
-        toEdition.evolutionEdgeColor,
-        toEdition.impactColor,
-        styleMod.shaderStyleIndex,
-        0
-      );
-      handleInner.setTransitionPair(
-        fromEdition.innerRingMaterial ?? fromEdition.primaryMaterial,
-        toEdition.innerRingMaterial ?? toEdition.primaryMaterial,
-        toEdition.evolutionEdgeColor,
-        toEdition.impactColor,
-        styleMod.shaderStyleIndex,
-        0
-      );
-      particleMat.color.set(toEdition.evolutionEdgeColor);
-      shockwaveMat.color.set(toEdition.impactColor);
-
-      if (fromEdition.hasInnerSovereignRing || toEdition.hasInnerSovereignRing) {
-        innerRingPivot.visible = true;
       }
     };
 
@@ -858,59 +826,74 @@ export function IntertwinedRingsScene({
       fromEdition = cmd.fromEdition;
       toEdition = cmd.toEdition;
       forwardStyle = cmd.styleOverride ?? cmd.toEdition.evolutionStyle;
-      forwardDurationMs = Math.max(3600, cmd.toEdition.evolutionDurationMs);
+      timelinePlaybackRate = Math.max(0.25, Math.min(2.0, cmd.playbackRate ?? 1.0));
+      revealReadyFired = false;
 
-      // Cancel any ongoing drag cleanly before cinematic takes ownership
+      // Cancel any active user drag or prior audio cleanly before starting
       finishDrag();
       physics.resetInteractionVelocities();
 
       if (cmd.kind === "snap") {
+        cinematicAudio.stopActiveSequence(0.12);
         applyInstantEdition(cmd.toEdition);
         livePropsRef.current.onSequenceComplete?.(cmd.id, "snap");
         return;
       }
 
-      if (cmd.kind === "replay-full") {
-        // Step 1-3 of Celebrate Again: Smoothly rewind current -> previous edition first
-        activeStage = "rewind";
-        stageElapsedMs = 0;
-        impactSoundFired = false;
-        interactionState = "replay-rewind";
-        setCursorMode("default");
+      isTimelineActive = true;
+      timelineElapsedSec = 0;
+      rewindDurationSec =
+        cmd.kind === "replay-full"
+          ? EVOLUTION_TIMING_CONSTANTS.REWIND_DURATION_SEC
+          : 0;
+      forwardDurationSec = cmd.toEdition.hasInnerSovereignRing
+        ? EVOLUTION_TIMING_CONSTANTS.ANNIVERSARY_FORWARD_SEC
+        : EVOLUTION_TIMING_CONSTANTS.STANDARD_FORWARD_SEC;
 
-        const styleMod = EVOLUTION_STYLE_MODULES[forwardStyle];
-        handleA.setTransitionPair(
-          fromEdition.primaryMaterial,
-          toEdition.primaryMaterial,
-          toEdition.evolutionEdgeColor,
-          toEdition.impactColor,
-          styleMod.shaderStyleIndex,
-          1.0
-        );
-        handleB.setTransitionPair(
-          fromEdition.secondaryMaterial,
-          toEdition.secondaryMaterial,
-          toEdition.evolutionEdgeColor,
-          toEdition.impactColor,
-          styleMod.shaderStyleIndex,
-          1.0
-        );
-        handleInner.setTransitionPair(
-          fromEdition.innerRingMaterial ?? fromEdition.primaryMaterial,
-          toEdition.innerRingMaterial ?? toEdition.primaryMaterial,
-          toEdition.evolutionEdgeColor,
-          toEdition.impactColor,
-          styleMod.shaderStyleIndex,
-          1.0
-        );
-        particleMat.color.set(fromEdition.evolutionEdgeColor);
-        if (fromEdition.hasInnerSovereignRing || toEdition.hasInnerSovereignRing) {
-          innerRingPivot.visible = true;
-        }
-        return;
+      interactionState = cmd.kind === "replay-full" ? "replay-rewind" : "evolving";
+      setCursorMode("default");
+
+      const styleMod = EVOLUTION_STYLE_MODULES[forwardStyle];
+      const initialWave = cmd.kind === "replay-full" ? 1.0 : 0.0;
+
+      handleA.setTransitionPair(
+        fromEdition.primaryMaterial,
+        toEdition.primaryMaterial,
+        toEdition.evolutionEdgeColor,
+        toEdition.impactColor,
+        styleMod.shaderStyleIndex,
+        initialWave
+      );
+      handleB.setTransitionPair(
+        fromEdition.secondaryMaterial,
+        toEdition.secondaryMaterial,
+        toEdition.evolutionEdgeColor,
+        toEdition.impactColor,
+        styleMod.shaderStyleIndex,
+        initialWave
+      );
+      handleInner.setTransitionPair(
+        fromEdition.innerRingMaterial ?? fromEdition.primaryMaterial,
+        toEdition.innerRingMaterial ?? toEdition.primaryMaterial,
+        toEdition.evolutionEdgeColor,
+        toEdition.impactColor,
+        styleMod.shaderStyleIndex,
+        initialWave
+      );
+
+      particleMat.color.set(toEdition.evolutionEdgeColor);
+      shockwaveMat.color.set(toEdition.impactColor);
+      if (fromEdition.hasInnerSovereignRing || toEdition.hasInnerSovereignRing) {
+        innerRingPivot.visible = true;
       }
 
-      startForwardStage();
+      // Schedule sample-accurate layered cinematic soundscape directly off the authoritative timeline!
+      cinematicAudio.playEvolutionSequence(toEdition, {
+        rewindDurationSec: rewindDurationSec / timelinePlaybackRate,
+        forwardDurationSec: forwardDurationSec / timelinePlaybackRate,
+        impactNorm: EVOLUTION_TIMING_CONSTANTS.IMPACT_NORM,
+        resolveNorm: EVOLUTION_TIMING_CONSTANTS.RESOLVE_NORM,
+      });
     };
 
     // Working temporaries to keep 60fps loop zero-allocation
@@ -947,64 +930,50 @@ export function IntertwinedRingsScene({
         onSequenceComplete: completeCb,
       } = livePropsRef.current;
 
-      // Dispatch new command if received
-      if (desiredCmd && desiredCmd.id !== appliedCommandId) {
+      // Dispatch new command if received (strict monotonic id check prevents StrictMode duplicate starts)
+      if (desiredCmd && desiredCmd.id > appliedCommandId) {
         startCommand(desiredCmd);
       } else if (
-        activeStage === "none" &&
+        !isTimelineActive &&
         desiredEdition.id !== appliedEditionId
       ) {
         applyInstantEdition(desiredEdition);
       }
 
-      // Advance active sequence stage
+      // Advance SINGLE authoritative continuous timeline (zero dead stops or repeated segments)
       let evoFrame: EvolutionFrameKinematics = IDLE_EVOLUTION_FRAME;
       let visualBlend = 1.0;
 
-      if (activeStage === "rewind") {
-        stageElapsedMs += dt * 1000;
-        const tNorm = Math.min(1, stageElapsedMs / REWIND_DURATION_MS);
-        evoFrame = evaluateRewindFrame(tNorm, false);
-        visualBlend = evoFrame.shaderWaveProgress;
+      if (isTimelineActive) {
+        timelineElapsedSec += dt * timelinePlaybackRate;
+        const totalDurationSec = rewindDurationSec + forwardDurationSec;
 
-        if (tNorm >= 1) {
-          activeStage = "anticipation";
-          stageElapsedMs = 0;
-          interactionState = "evolution-prep";
-        }
-      } else if (activeStage === "anticipation") {
-        stageElapsedMs += dt * 1000;
-        const tNorm = Math.min(1, stageElapsedMs / ANTICIPATION_HOLD_MS);
-        evoFrame = evaluateRewindFrame(tNorm, true);
-        visualBlend = 0;
+        if (rewindDurationSec > 0 && timelineElapsedSec < rewindDurationSec) {
+          interactionState = "replay-rewind";
+          const rwNorm = Math.min(1, timelineElapsedSec / rewindDurationSec);
+          evoFrame = evaluateRewindFrame(rwNorm);
+          visualBlend = evoFrame.shaderWaveProgress;
+        } else {
+          interactionState = "evolving";
+          const forwardElapsed = Math.max(0, timelineElapsedSec - rewindDurationSec);
+          const tNorm = Math.min(1, forwardElapsed / forwardDurationSec);
+          const styleMod = EVOLUTION_STYLE_MODULES[forwardStyle];
+          evoFrame = styleMod.evaluateFrame(tNorm);
+          visualBlend = evoFrame.shaderWaveProgress;
 
-        if (tNorm >= 1) {
-          startForwardStage();
-        }
-      } else if (activeStage === "forward-evolve") {
-        stageElapsedMs += dt * 1000;
-        const tNorm = Math.min(1, stageElapsedMs / forwardDurationMs);
-        const styleMod = EVOLUTION_STYLE_MODULES[forwardStyle];
-        evoFrame = styleMod.evaluateFrame(tNorm);
-        visualBlend = evoFrame.shaderWaveProgress;
+          // Synchronized Celebration Reveal handoff at 90% settlement
+          if (!revealReadyFired && tNorm >= EVOLUTION_TIMING_CONSTANTS.REVEAL_READY_NORM) {
+            revealReadyFired = true;
+            revealReadyCb?.(appliedCommandId, activeCommandKind ?? "evolve");
+          }
 
-        // Fire synchronized subtle metallic chime right at Phase 3 Transformation Impact (~3.0s)
-        if (!impactSoundFired && tNorm >= 0.42) {
-          impactSoundFired = true;
-          playTransformationImpactChime(toEdition.hasInnerSovereignRing);
-        }
-
-        // Synchronize seamless Celebration Reveal entrance as final settlement glides in (~90%)
-        if (!revealReadyFired && tNorm >= 0.9) {
-          revealReadyFired = true;
-          revealReadyCb?.(appliedCommandId, activeCommandKind ?? "evolve");
-        }
-
-        if (tNorm >= 1) {
-          const finishedId = appliedCommandId;
-          const finishedKind = activeCommandKind ?? "evolve";
-          applyInstantEdition(toEdition);
-          completeCb?.(finishedId, finishedKind);
+          if (timelineElapsedSec >= totalDurationSec) {
+            const finishedId = appliedCommandId;
+            const finishedKind = activeCommandKind ?? "evolve";
+            smoothCinYaw = evoFrame.extraGroupYaw;
+            applyInstantEdition(toEdition);
+            completeCb?.(finishedId, finishedKind);
+          }
         }
       }
 
@@ -1022,7 +991,7 @@ export function IntertwinedRingsScene({
       }
 
       // Sync Shader Uniforms & Continuously Interpolate ALL Physical Scalar Properties (Zero Frame-0 Snap!)
-      const isSequencePlaying = activeStage !== "none";
+      const isSequencePlaying = isTimelineActive;
       if (isSequencePlaying) {
         for (const h of [handleA, handleB, handleInner]) {
           h.uniforms.uWaveProgress.value = evoFrame.shaderWaveProgress;
@@ -1073,23 +1042,21 @@ export function IntertwinedRingsScene({
       handleB.uniforms.uTime.value = shaderTime;
       handleInner.uniforms.uTime.value = shaderTime;
 
-      // Smoothly track & decay cinematic offsets so returning to ambient poise never snaps
-      const cinTrackAlpha = 1 - Math.exp(-(isSequencePlaying ? 8.5 : 3.2) * dt);
-      smoothCinYaw +=
-        ((isSequencePlaying ? evoFrame.extraGroupYaw : 0) - smoothCinYaw) *
-        cinTrackAlpha;
-      smoothCinPitch +=
-        ((isSequencePlaying ? evoFrame.extraGroupPitch : 0) - smoothCinPitch) *
-        cinTrackAlpha;
-      smoothCinSpread +=
-        ((isSequencePlaying ? evoFrame.ringSeparationZ : 0) - smoothCinSpread) *
-        cinTrackAlpha;
-      smoothCinTilt +=
-        ((isSequencePlaying ? evoFrame.ringTiltDelta : 0) - smoothCinTilt) *
-        cinTrackAlpha;
-      smoothCamDolly +=
-        ((isSequencePlaying ? evoFrame.cameraDollyOffsetZ : 0) - smoothCamDolly) *
-        cinTrackAlpha;
+      // Feed authoritative smooth evolution curves directly during playback, and gently decay residuals after completion
+      if (isSequencePlaying) {
+        smoothCinYaw = evoFrame.extraGroupYaw;
+        smoothCinPitch = evoFrame.extraGroupPitch;
+        smoothCinSpread = evoFrame.ringSeparationZ;
+        smoothCinTilt = evoFrame.ringTiltDelta;
+        smoothCamDolly = evoFrame.cameraDollyOffsetZ;
+      } else {
+        const decayAlpha = 1 - Math.exp(-3.4 * dt);
+        smoothCinYaw *= 1 - decayAlpha;
+        smoothCinPitch *= 1 - decayAlpha;
+        smoothCinSpread *= 1 - decayAlpha;
+        smoothCinTilt *= 1 - decayAlpha;
+        smoothCamDolly *= 1 - decayAlpha;
+      }
 
       // Step 120Hz Collision-Safe Hollow-Ring Rigid-Body Physics
       const physOut = physics.step({
@@ -1142,7 +1109,7 @@ export function IntertwinedRingsScene({
         ) as THREE.BufferAttribute;
         const arr = posAttr.array as Float32Array;
         const spread = 0.14 + evoFrame.morphIntensity * 0.44 + evoFrame.impactPulse * 0.22;
-        const swirlSpeed = activeStage === "rewind" ? -1.4 : 1.85;
+        const swirlSpeed = evoFrame.phase === "rewind" ? -1.4 : 1.85;
 
         for (let i = 0; i < particleData.count; i++) {
           const tAngle =
@@ -1314,6 +1281,9 @@ export function IntertwinedRingsScene({
     const handleVisibility = () => {
       if (document.visibilityState === "hidden") {
         finishDrag();
+        if (isTimelineActive) {
+          cinematicAudio.stopActiveSequence(0.15);
+        }
         if (rafId !== null) {
           cancelAnimationFrame(rafId);
           rafId = null;
@@ -1328,6 +1298,7 @@ export function IntertwinedRingsScene({
     rafId = requestAnimationFrame(animate);
 
     return () => {
+      cinematicAudio.stopActiveSequence(0.08);
       if (rafId !== null) cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       canvas.removeEventListener("pointerdown", onPointerDown);

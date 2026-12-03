@@ -3,12 +3,26 @@ import type { EvolutionStyleId } from "@/editions/types";
 export type EvolutionPhaseName =
   | "idle"
   | "rewind"
-  | "anticipation"
-  | "awakening" // Phase 1: 0.0 - 1.5s
-  | "energy-accumulation" // Phase 2: 1.5 - 3.0s (progressive pre-evolution camera shake)
-  | "transformation-impact" // Phase 3: 3.0 - 3.5s (controlled impact & wave ignition)
-  | "continuous-evolution" // Phase 4: 3.5 - 6.0s (seamless material flow & recovery)
-  | "final-settlement"; // Phase 5: 6.0 - 7.0s (highlight sweep & smooth return to poise)
+  | "awakening" // Phase 1: 0.00 - 0.18
+  | "energy-accumulation" // Phase 2: 0.18 - 0.39 (progressive buildup & camera shake)
+  | "transformation-impact" // Phase 3: 0.39 - 0.47 (peak controlled impact & wave ignition)
+  | "continuous-evolution" // Phase 4: 0.47 - 0.84 (seamless material propagation)
+  | "final-settlement"; // Phase 5: 0.84 - 1.00 (harmonic resolution & smooth landing at 2π ≡ 0)
+
+export const EVOLUTION_TIMING_CONSTANTS = {
+  /** Exact normalized point where Phase 3 Transformation Impact fires (synchronized with Web Audio). */
+  IMPACT_NORM: 0.39,
+  /** Exact normalized point where Phase 5 Final Resolution begins (synchronized with Web Audio). */
+  RESOLVE_NORM: 0.84,
+  /** Exact normalized point where Celebration Modal & Milestone Number Reveal glide in seamlessly. */
+  REVEAL_READY_NORM: 0.9,
+  /** Continuous reverse-rewind duration for Celebrate Again before seamlessly flowing into Phase 1. */
+  REWIND_DURATION_SEC: 1.65,
+  /** Crisp, cinematic forward duration for monthly editions. */
+  STANDARD_FORWARD_SEC: 6.8,
+  /** Slightly grander forward duration for October 3 Sovereign Anniversary editions. */
+  ANNIVERSARY_FORWARD_SEC: 7.6,
+} as const;
 
 export interface EvolutionFrameKinematics {
   phase: EvolutionPhaseName;
@@ -21,13 +35,13 @@ export interface EvolutionFrameKinematics {
   particleActivity: number;
   impactPulse: number;
   shockwaveProgress: number;
-  /** Smooth noise-based camera vibration (builds BEFORE evolution, peaks at impact, decays smoothly). */
   cameraShakeIntensity: number;
   revealSweep: number;
   ringSeparationZ: number;
   sculptureScaleMultiplier: number;
-  /** Guaranteed to return smoothly to 0 by t = 0.96 so exiting evolution NEVER snaps! */
+  /** Monotonic 0 -> 2π continuous forward turn (ZERO mid-shot reversal, ZERO end-of-shot snap!). */
   extraGroupYaw: number;
+  /** Single smooth arch pitch offset (ZERO double-reversal!). */
   extraGroupPitch: number;
   ringTiltDelta: number;
   cameraDollyOffsetZ: number;
@@ -59,17 +73,18 @@ function bellCurve(start: number, peak: number, end: number, x: number): number 
   return 1 - smootherstep(peak, end, x);
 }
 
-function resolvePacedPhase(t: number): EvolutionPhaseName {
+function resolveContinuousPhase(t: number): EvolutionPhaseName {
   if (t <= 0 || t >= 1) return "idle";
-  if (t < 0.21) return "awakening"; // 0.0 - 1.5s
-  if (t < 0.42) return "energy-accumulation"; // 1.5 - 3.0s
-  if (t < 0.5) return "transformation-impact"; // 3.0 - 3.5s
-  if (t < 0.85) return "continuous-evolution"; // 3.5 - 6.0s
-  return "final-settlement"; // 6.0 - 7.0s
+  if (t < 0.18) return "awakening";
+  if (t < EVOLUTION_TIMING_CONSTANTS.IMPACT_NORM) return "energy-accumulation";
+  if (t < 0.47) return "transformation-impact";
+  if (t < EVOLUTION_TIMING_CONSTANTS.RESOLVE_NORM) return "continuous-evolution";
+  return "final-settlement";
 }
 
 interface ChoreographyTuning {
-  yawExcursion: number;
+  /** Number of full 360° continuous forward turns (1 = one silky 2π revolution ending cleanly at 0°). */
+  fullTurns: number;
   pitchPeak: number;
   separationPeak: number;
   tiltPeak: number;
@@ -80,76 +95,76 @@ interface ChoreographyTuning {
 }
 
 /**
- * Unified 7.0s Cinematic Evolution Curve (exact pacing requested in Sections 6 & 7):
- * - 0.0-1.5s (0.00-0.21): Anticipation, studio dimming, subsurface awakening
- * - 1.5-3.0s (0.21-0.42): Energy accumulation along curves + progressive pre-evolution camera shake
- * - 3.0-3.5s (0.42-0.50): Controlled transformation impact (peak shake, light burst, 3D shockwave)
- * - 3.5-6.0s (0.50-0.85): Seamless continuous shader material propagation + shake damping recovery
- * - 6.0-7.0s (0.85-1.00): Final settlement, highlight sweep, and zero-snap glide to resting poise
+ * Single Uninterrupted Continuous-Shot Evolution Curve
+ * ----------------------------------------------------------------------------
+ * - Strict forward progression throughout (zero pauses, zero mid-way direction reversals).
+ * - Monotonic 0 -> 2π revolution guarantees landing cleanly at exact 0° equilibrium with zero snap.
+ * - Synchronized precisely with EVOLUTION_TIMING_CONSTANTS for sample-accurate audio lock.
  */
-function buildPacedEvolutionFrame(
+function buildContinuousShotFrame(
   tNorm: number,
   tuning: ChoreographyTuning
 ): EvolutionFrameKinematics {
   const t = Math.min(1, Math.max(0, tNorm));
-  const phase = resolvePacedPhase(t);
+  const phase = resolveContinuousPhase(t);
+  const imp = EVOLUTION_TIMING_CONSTANTS.IMPACT_NORM; // 0.39
+  const res = EVOLUTION_TIMING_CONSTANTS.RESOLVE_NORM; // 0.84
 
-  // 0.0-1.5s: Smooth studio dimming & anticipation awakening
-  const environmentDim = bellCurve(0.0, 0.34, 0.86, t) * 0.58;
-  const awakeningEnergy = bellCurve(0.0, 0.22, 0.48, t);
+  // Phase 1 (0.00 -> 0.18): Smooth atmospheric dim & subsurface awakening
+  const environmentDim = bellCurve(0.0, 0.32, 0.86, t) * 0.56;
+  const awakeningEnergy = bellCurve(0.0, 0.19, 0.44, t);
 
-  // 1.5-3.0s: Energy accumulation builds smoothly toward impact at t=0.43
-  const accumulationEnergy = bellCurve(0.18, 0.42, 0.62, t);
+  // Phase 2 (0.18 -> 0.39): Continuous energy accumulation accelerating into impact
+  const accumulationEnergy = bellCurve(0.14, imp, 0.58, t);
 
-  // 1.5-3.0s Progressive Pre-Evolution Shake -> 3.0-3.5s Impact Peak -> Smooth Exponential Recovery
-  const buildupLocal = smoothstep(0.2, 0.42, t);
-  const buildupShake = Math.pow(buildupLocal, 1.9) * (t <= 0.43 ? 0.55 : 0);
+  // Progressive pre-evolution camera vibration (0.18 -> 0.39) -> Peak at Impact (0.39) -> Exponential decay
+  const buildupLocal = smoothstep(0.17, imp, t);
+  const buildupShake = t <= imp ? Math.pow(buildupLocal, 1.85) * 0.56 : 0;
   const impactShake =
-    t >= 0.415 && t <= 0.64
-      ? Math.exp(-Math.max(0, t - 0.425) * 16.5) * 1.0
+    t >= imp - 0.005 && t <= 0.62
+      ? Math.exp(-Math.max(0, t - imp) * 16.0)
       : 0;
   const cameraShakeIntensity = Math.min(
     1,
     Math.max(buildupShake, impactShake) * tuning.shakePeak
   );
 
-  // 3.0-3.5s: Controlled Transformation Impact & Expanding 3D Shockwave
-  const impactPulse = bellCurve(0.4, 0.445, 0.56, t);
+  // Phase 3 (0.39 -> 0.47): Controlled transformation impact & 3D shockwave ring
+  const impactPulse = bellCurve(imp - 0.018, imp + 0.022, imp + 0.14, t);
   const shockwaveProgress =
-    t >= 0.42 && t <= 0.68 ? smoothstep(0.42, 0.66, t) : -1;
+    t >= imp && t <= imp + 0.25 ? smoothstep(imp, imp + 0.24, t) : -1;
 
-  // 3.3-6.1s: Continuous Organic Material Wave (zero blocks, silky quintic flow)
-  const shaderWaveProgress = smootherstep(0.43, 0.86, t);
+  // Phase 4 (0.39 -> 0.84): Strictly monotonic continuous 3D spatial surface propagation
+  const shaderWaveProgress = smootherstep(imp, res, t);
 
-  // Coordinated collision-safe physical expansion during evolution, smoothly returning to 0 by t=0.92
-  const physicalEnvelope = bellCurve(0.32, 0.6, 0.92, t);
+  // Smooth collision-safe dihedral opening & orbital particle emergence (one clean arc, never oscillating)
+  const physicalEnvelope = bellCurve(0.24, 0.56, 0.92, t);
   const particleActivity =
-    bellCurve(0.28, 0.56, 0.88, t) * tuning.particlePeak + impactPulse * 0.3;
+    bellCurve(0.22, 0.52, 0.86, t) * tuning.particlePeak + impactPulse * 0.28;
 
-  // 6.0-7.0s: Final Material Settlement & Highlight Sweep
-  const sweepLocal = smoothstep(0.83, 0.99, t);
-  const revealSweep = t >= 0.82 ? -0.55 + sweepLocal * 2.2 : -1;
+  // Phase 5 (0.84 -> 1.00): Final settlement & craftsmanship highlight sweep
+  const sweepLocal = smoothstep(0.81, 0.98, t);
+  const revealSweep = t >= 0.8 ? -0.55 + sweepLocal * 2.2 : -1;
 
-  // Zero-snap sculptural turn: glides smoothly out and returns seamlessly to 0 by t = 0.96!
-  const extraGroupYaw =
-    Math.sin(smootherstep(0.06, 0.96, t) * Math.PI) * tuning.yawExcursion;
-  const extraGroupPitch =
-    Math.sin(smootherstep(0.1, 0.94, t) * Math.PI * 2) *
-    physicalEnvelope *
-    tuning.pitchPeak;
+  // STRICTLY MONOTONIC 0 -> 2π*fullTurns continuous forward rotation (dy/dt > 0 everywhere in (0,1), ends cleanly at 0°)
+  const monotonicTurn = 0.72 * smootherstep(0.0, 1.0, t) + 0.28 * smoothstep(0.0, 1.0, t);
+  const extraGroupYaw = monotonicTurn * Math.PI * 2 * tuning.fullTurns;
 
-  // Camera glides subtly back during accumulation/expansion, pulls gently closer at settlement, returns to 0
+  // Single smooth elevation arch (no up-down-up reversal!)
+  const extraGroupPitch = bellCurve(0.04, 0.44, 0.96, t) * tuning.pitchPeak;
+
+  // Continuous camera dolly arc: pulls slightly back for grandeur during buildup/evolution, settles gently home
   const cameraDollyOffsetZ =
-    bellCurve(0.14, 0.46, 0.86, t) * 0.48 -
-    bellCurve(0.76, 0.89, 1.0, t) * 0.24;
+    bellCurve(0.06, 0.45, 0.92, t) * 0.46 -
+    bellCurve(0.76, 0.89, 1.0, t) * 0.18;
 
   const lightBoost =
     1 -
-    environmentDim * 0.18 +
-    accumulationEnergy * 0.25 +
-    impactPulse * 0.88 +
-    physicalEnvelope * 0.2 +
-    bellCurve(0.84, 0.92, 1.0, t) * 0.24;
+    environmentDim * 0.16 +
+    accumulationEnergy * 0.24 +
+    impactPulse * 0.86 +
+    physicalEnvelope * 0.18 +
+    bellCurve(0.82, 0.91, 1.0, t) * 0.22;
 
   return {
     phase,
@@ -166,64 +181,47 @@ function buildPacedEvolutionFrame(
     revealSweep,
     ringSeparationZ: physicalEnvelope * tuning.separationPeak,
     sculptureScaleMultiplier:
-      1 + physicalEnvelope * tuning.scalePeak + impactPulse * 0.025,
+      1 + physicalEnvelope * tuning.scalePeak + impactPulse * 0.022,
     extraGroupYaw,
     extraGroupPitch,
     ringTiltDelta: physicalEnvelope * tuning.tiltPeak,
     cameraDollyOffsetZ,
-    lightBoost: Math.max(0.75, lightBoost),
-    innerRingReveal: smootherstep(0.48, 0.85, t),
+    lightBoost: Math.max(0.76, lightBoost),
+    innerRingReveal: smootherstep(imp + 0.05, res, t),
   };
 }
 
 /**
- * Refined Reverse-Evolution Rewind Choreography for `Celebrate Again`.
- * Smoothly transitions back to the previous edition (wave 1 -> 0) and holds in anticipation
- * before replaying the full forward evolution.
+ * Seamless Continuous Rewind Curve for Celebrate Again (0 -> 1.65s).
+ * Unwinds the current material back to the exact previous edition (wave 1 -> 0) and flows
+ * immediately into Phase 1 without any dead freeze or hesitation pause.
  */
-export function evaluateRewindFrame(
-  tNorm: number,
-  isAnticipationHold: boolean
-): EvolutionFrameKinematics {
-  if (isAnticipationHold) {
-    const t = Math.min(1, Math.max(0, tNorm));
-    return {
-      ...IDLE_EVOLUTION_FRAME,
-      phase: "anticipation",
-      overallProgress: t,
-      environmentDim: 0.24 + t * 0.12,
-      awakeningEnergy: t * 0.4,
-      shaderWaveProgress: 0,
-      cameraDollyOffsetZ: 0.18 * (1 - t * 0.4),
-      lightBoost: 0.96 + t * 0.06,
-      innerRingReveal: 0,
-    };
-  }
-
+export function evaluateRewindFrame(tNorm: number): EvolutionFrameKinematics {
   const t = Math.min(1, Math.max(0, tNorm));
-  const reverseWave = 1 - smootherstep(0.06, 0.92, t);
-  const envelope = bellCurve(0.04, 0.48, 0.96, t);
+  const reverseWave = 1 - smootherstep(0.04, 0.94, t);
+  const envelope = bellCurve(0.0, 0.48, 1.0, t);
 
   return {
     phase: "rewind",
     overallProgress: t,
-    environmentDim: envelope * 0.3,
-    awakeningEnergy: envelope * 0.3,
-    accumulationEnergy: envelope * 0.38,
+    environmentDim: smootherstep(0, 1, t) * 0.28,
+    awakeningEnergy: envelope * 0.28,
+    accumulationEnergy: envelope * 0.34,
     shaderWaveProgress: reverseWave,
-    morphIntensity: envelope * 0.3,
-    particleActivity: envelope * 0.38,
+    morphIntensity: envelope * 0.25,
+    particleActivity: envelope * 0.32,
     impactPulse: 0,
     shockwaveProgress: -1,
     cameraShakeIntensity: 0,
     revealSweep: -1,
-    ringSeparationZ: envelope * 0.2,
-    sculptureScaleMultiplier: 1 - envelope * 0.025,
-    extraGroupYaw: -Math.sin(t * Math.PI) * 0.35,
-    extraGroupPitch: -envelope * 0.06,
-    ringTiltDelta: envelope * 0.08,
-    cameraDollyOffsetZ: envelope * 0.26,
-    lightBoost: 1 + envelope * 0.12,
+    ringSeparationZ: envelope * 0.16,
+    sculptureScaleMultiplier: 1 - envelope * 0.022,
+    // Gentle smooth pullback that lands cleanly at 0° right as forward 0 -> 2π revolution starts
+    extraGroupYaw: -Math.sin(t * Math.PI) * 0.26,
+    extraGroupPitch: -envelope * 0.05,
+    ringTiltDelta: envelope * 0.06,
+    cameraDollyOffsetZ: envelope * 0.22,
+    lightBoost: 1 + envelope * 0.1,
     innerRingReveal: reverseWave,
   };
 }
@@ -238,15 +236,15 @@ export const EVOLUTION_STYLE_MODULES: Record<
     label: "Liquid Metal Reconstruction",
     particleStyle: "embers",
     evaluateFrame: (t) =>
-      buildPacedEvolutionFrame(t, {
-        yawExcursion: 0.72,
-        pitchPeak: 0.16,
-        separationPeak: 0.32,
+      buildContinuousShotFrame(t, {
+        fullTurns: 1,
+        pitchPeak: 0.15,
+        separationPeak: 0.3,
         tiltPeak: 0.14,
-        scalePeak: 0.052,
-        morphPeak: 0.82,
-        shakePeak: 0.72,
-        particlePeak: 0.68,
+        scalePeak: 0.05,
+        morphPeak: 0.8,
+        shakePeak: 0.74,
+        particlePeak: 0.66,
       }),
   },
   "crystal-formation": {
@@ -255,15 +253,15 @@ export const EVOLUTION_STYLE_MODULES: Record<
     label: "Crystal Formation",
     particleStyle: "crystals",
     evaluateFrame: (t) =>
-      buildPacedEvolutionFrame(t, {
-        yawExcursion: 0.65,
-        pitchPeak: 0.2,
-        separationPeak: 0.38,
-        tiltPeak: 0.18,
-        scalePeak: 0.062,
-        morphPeak: 0.92,
+      buildContinuousShotFrame(t, {
+        fullTurns: 1,
+        pitchPeak: 0.18,
+        separationPeak: 0.36,
+        tiltPeak: 0.17,
+        scalePeak: 0.06,
+        morphPeak: 0.9,
         shakePeak: 0.82,
-        particlePeak: 0.82,
+        particlePeak: 0.8,
       }),
   },
   "obsidian-fracture": {
@@ -272,15 +270,15 @@ export const EVOLUTION_STYLE_MODULES: Record<
     label: "Obsidian Fracture",
     particleStyle: "crystals",
     evaluateFrame: (t) =>
-      buildPacedEvolutionFrame(t, {
-        yawExcursion: 0.68,
-        pitchPeak: -0.18,
-        separationPeak: 0.42,
-        tiltPeak: 0.2,
-        scalePeak: 0.06,
-        morphPeak: 0.88,
+      buildContinuousShotFrame(t, {
+        fullTurns: 1,
+        pitchPeak: -0.16,
+        separationPeak: 0.4,
+        tiltPeak: 0.19,
+        scalePeak: 0.058,
+        morphPeak: 0.86,
         shakePeak: 0.92,
-        particlePeak: 0.84,
+        particlePeak: 0.82,
       }),
   },
   "metallic-forging": {
@@ -289,15 +287,15 @@ export const EVOLUTION_STYLE_MODULES: Record<
     label: "Metallic Forging",
     particleStyle: "embers",
     evaluateFrame: (t) =>
-      buildPacedEvolutionFrame(t, {
-        yawExcursion: 0.78,
-        pitchPeak: 0.15,
-        separationPeak: 0.3,
-        tiltPeak: 0.16,
-        scalePeak: 0.05,
+      buildContinuousShotFrame(t, {
+        fullTurns: 1,
+        pitchPeak: 0.14,
+        separationPeak: 0.28,
+        tiltPeak: 0.15,
+        scalePeak: 0.048,
         morphPeak: 0.72,
         shakePeak: 0.86,
-        particlePeak: 0.88,
+        particlePeak: 0.84,
       }),
   },
   "diamond-crystallization": {
@@ -306,15 +304,15 @@ export const EVOLUTION_STYLE_MODULES: Record<
     label: "Diamond Crystallization (Sovereign)",
     particleStyle: "crystals",
     evaluateFrame: (t) =>
-      buildPacedEvolutionFrame(t, {
-        yawExcursion: 0.92,
-        pitchPeak: 0.22,
-        separationPeak: 0.48,
-        tiltPeak: 0.22,
-        scalePeak: 0.078,
-        morphPeak: 0.95,
+      buildContinuousShotFrame(t, {
+        fullTurns: 1,
+        pitchPeak: 0.2,
+        separationPeak: 0.46,
+        tiltPeak: 0.21,
+        scalePeak: 0.072,
+        morphPeak: 0.92,
         shakePeak: 0.95,
-        particlePeak: 0.94,
+        particlePeak: 0.9,
       }),
   },
   "molecular-reassembly": {
@@ -323,15 +321,15 @@ export const EVOLUTION_STYLE_MODULES: Record<
     label: "Molecular Reassembly",
     particleStyle: "dust",
     evaluateFrame: (t) =>
-      buildPacedEvolutionFrame(t, {
-        yawExcursion: 0.76,
-        pitchPeak: 0.15,
-        separationPeak: 0.4,
-        tiltPeak: 0.19,
-        scalePeak: 0.064,
-        morphPeak: 0.92,
-        shakePeak: 0.68,
-        particlePeak: 0.88,
+      buildContinuousShotFrame(t, {
+        fullTurns: 1,
+        pitchPeak: 0.14,
+        separationPeak: 0.38,
+        tiltPeak: 0.18,
+        scalePeak: 0.06,
+        morphPeak: 0.88,
+        shakePeak: 0.7,
+        particlePeak: 0.84,
       }),
   },
   "thermal-oxidation": {
@@ -340,15 +338,15 @@ export const EVOLUTION_STYLE_MODULES: Record<
     label: "Thermal Oxidation",
     particleStyle: "embers",
     evaluateFrame: (t) =>
-      buildPacedEvolutionFrame(t, {
-        yawExcursion: 0.66,
-        pitchPeak: -0.14,
+      buildContinuousShotFrame(t, {
+        fullTurns: 1,
+        pitchPeak: -0.13,
         separationPeak: 0.26,
         tiltPeak: 0.13,
         scalePeak: 0.044,
-        morphPeak: 0.55,
-        shakePeak: 0.66,
-        particlePeak: 0.64,
+        morphPeak: 0.56,
+        shakePeak: 0.68,
+        particlePeak: 0.62,
       }),
   },
   "energy-infusion": {
@@ -357,15 +355,15 @@ export const EVOLUTION_STYLE_MODULES: Record<
     label: "Energy Infusion",
     particleStyle: "magnetic",
     evaluateFrame: (t) =>
-      buildPacedEvolutionFrame(t, {
-        yawExcursion: 0.82,
-        pitchPeak: 0.18,
-        separationPeak: 0.38,
-        tiltPeak: 0.18,
-        scalePeak: 0.062,
+      buildContinuousShotFrame(t, {
+        fullTurns: 1,
+        pitchPeak: 0.17,
+        separationPeak: 0.36,
+        tiltPeak: 0.17,
+        scalePeak: 0.06,
         morphPeak: 0.78,
         shakePeak: 0.86,
-        particlePeak: 0.86,
+        particlePeak: 0.84,
       }),
   },
   "surface-material-shedding": {
@@ -374,15 +372,15 @@ export const EVOLUTION_STYLE_MODULES: Record<
     label: "Surface Material Shedding",
     particleStyle: "dust",
     evaluateFrame: (t) =>
-      buildPacedEvolutionFrame(t, {
-        yawExcursion: 0.64,
-        pitchPeak: -0.16,
-        separationPeak: 0.34,
-        tiltPeak: 0.16,
-        scalePeak: 0.052,
-        morphPeak: 0.74,
+      buildContinuousShotFrame(t, {
+        fullTurns: 1,
+        pitchPeak: -0.15,
+        separationPeak: 0.32,
+        tiltPeak: 0.15,
+        scalePeak: 0.05,
+        morphPeak: 0.72,
         shakePeak: 0.76,
-        particlePeak: 0.8,
+        particlePeak: 0.78,
       }),
   },
   "magnetic-fragment-reconstruction": {
@@ -391,15 +389,15 @@ export const EVOLUTION_STYLE_MODULES: Record<
     label: "Magnetic Fragment Reconstruction",
     particleStyle: "magnetic",
     evaluateFrame: (t) =>
-      buildPacedEvolutionFrame(t, {
-        yawExcursion: 0.86,
-        pitchPeak: 0.17,
-        separationPeak: 0.44,
-        tiltPeak: 0.21,
-        scalePeak: 0.068,
-        morphPeak: 0.86,
+      buildContinuousShotFrame(t, {
+        fullTurns: 1,
+        pitchPeak: 0.16,
+        separationPeak: 0.42,
+        tiltPeak: 0.2,
+        scalePeak: 0.064,
+        morphPeak: 0.84,
         shakePeak: 0.84,
-        particlePeak: 0.9,
+        particlePeak: 0.88,
       }),
   },
   "precision-mechanical-assembly": {
@@ -408,14 +406,14 @@ export const EVOLUTION_STYLE_MODULES: Record<
     label: "Precision Mechanical Assembly",
     particleStyle: "dust",
     evaluateFrame: (t) =>
-      buildPacedEvolutionFrame(t, {
-        yawExcursion: 0.78,
-        pitchPeak: 0.16,
-        separationPeak: 0.42,
-        tiltPeak: 0.2,
-        scalePeak: 0.058,
+      buildContinuousShotFrame(t, {
+        fullTurns: 1,
+        pitchPeak: 0.15,
+        separationPeak: 0.38,
+        tiltPeak: 0.18,
+        scalePeak: 0.055,
         morphPeak: 0.64,
-        shakePeak: 0.78,
+        shakePeak: 0.8,
         particlePeak: 0.62,
       }),
   },
@@ -425,15 +423,15 @@ export const EVOLUTION_STYLE_MODULES: Record<
     label: "Iridescent Phase Transformation",
     particleStyle: "crystals",
     evaluateFrame: (t) =>
-      buildPacedEvolutionFrame(t, {
-        yawExcursion: 0.8,
-        pitchPeak: 0.15,
-        separationPeak: 0.32,
-        tiltPeak: 0.15,
-        scalePeak: 0.052,
+      buildContinuousShotFrame(t, {
+        fullTurns: 1,
+        pitchPeak: 0.14,
+        separationPeak: 0.3,
+        tiltPeak: 0.14,
+        scalePeak: 0.05,
         morphPeak: 0.68,
-        shakePeak: 0.68,
-        particlePeak: 0.76,
+        shakePeak: 0.7,
+        particlePeak: 0.74,
       }),
   },
   "metallic-fluid-solidification": {
@@ -442,15 +440,15 @@ export const EVOLUTION_STYLE_MODULES: Record<
     label: "Metallic Fluid Solidification",
     particleStyle: "embers",
     evaluateFrame: (t) =>
-      buildPacedEvolutionFrame(t, {
-        yawExcursion: 0.72,
+      buildContinuousShotFrame(t, {
+        fullTurns: 1,
         pitchPeak: 0.14,
-        separationPeak: 0.3,
-        tiltPeak: 0.15,
-        scalePeak: 0.054,
-        morphPeak: 0.82,
+        separationPeak: 0.28,
+        tiltPeak: 0.14,
+        scalePeak: 0.052,
+        morphPeak: 0.8,
         shakePeak: 0.74,
-        particlePeak: 0.72,
+        particlePeak: 0.7,
       }),
   },
   "light-driven-reconstruction": {
@@ -459,15 +457,15 @@ export const EVOLUTION_STYLE_MODULES: Record<
     label: "Light-Driven Material Reconstruction",
     particleStyle: "dust",
     evaluateFrame: (t) =>
-      buildPacedEvolutionFrame(t, {
-        yawExcursion: 0.66,
-        pitchPeak: 0.14,
-        separationPeak: 0.28,
-        tiltPeak: 0.14,
-        scalePeak: 0.048,
+      buildContinuousShotFrame(t, {
+        fullTurns: 1,
+        pitchPeak: 0.13,
+        separationPeak: 0.26,
+        tiltPeak: 0.13,
+        scalePeak: 0.046,
         morphPeak: 0.58,
-        shakePeak: 0.62,
-        particlePeak: 0.68,
+        shakePeak: 0.64,
+        particlePeak: 0.66,
       }),
   },
   "controlled-geometric-morphing": {
@@ -476,15 +474,15 @@ export const EVOLUTION_STYLE_MODULES: Record<
     label: "Controlled Geometric Morphing",
     particleStyle: "magnetic",
     evaluateFrame: (t) =>
-      buildPacedEvolutionFrame(t, {
-        yawExcursion: 0.8,
-        pitchPeak: 0.19,
-        separationPeak: 0.4,
-        tiltPeak: 0.19,
-        scalePeak: 0.062,
-        morphPeak: 0.92,
+      buildContinuousShotFrame(t, {
+        fullTurns: 1,
+        pitchPeak: 0.18,
+        separationPeak: 0.38,
+        tiltPeak: 0.18,
+        scalePeak: 0.06,
+        morphPeak: 0.9,
         shakePeak: 0.78,
-        particlePeak: 0.78,
+        particlePeak: 0.76,
       }),
   },
 };

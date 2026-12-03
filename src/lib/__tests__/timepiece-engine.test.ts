@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MILESTONE_CONFIG, type MilestoneSiteConfig } from "@/config/milestone.config";
 import {
   evaluateTimepieceState,
+  formatOrdinal,
   zonedWallClockToEpochMs,
 } from "@/lib/timepiece-engine";
 
@@ -160,5 +161,20 @@ describe("Manila Milestone Horological Countdown Engine", () => {
     });
     expect(unnumberedAnniv.milestone.ordinalCount).toBeNull();
     expect(unnumberedAnniv.milestone.durationDisplayLabel).toBeNull();
+  });
+
+  it("formats all English ordinal suffixes dynamically (st, nd, rd, th including teens)", () => {
+    expect(formatOrdinal(1)).toBe("1st");
+    expect(formatOrdinal(2)).toBe("2nd");
+    expect(formatOrdinal(3)).toBe("3rd");
+    expect(formatOrdinal(4)).toBe("4th");
+    expect(formatOrdinal(11)).toBe("11th");
+    expect(formatOrdinal(12)).toBe("12th");
+    expect(formatOrdinal(13)).toBe("13th");
+    expect(formatOrdinal(14)).toBe("14th");
+    expect(formatOrdinal(21)).toBe("21st");
+    expect(formatOrdinal(22)).toBe("22nd");
+    expect(formatOrdinal(23)).toBe("23rd");
+    expect(formatOrdinal(111)).toBe("111th");
   });
 });

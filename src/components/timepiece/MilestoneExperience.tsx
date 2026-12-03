@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { SpeakerHigh, SpeakerSlash } from "@phosphor-icons/react";
 import { CelebrationModal } from "@/components/celebration/CelebrationModal";
 import type { SculptureSequenceCommand } from "@/components/three/IntertwinedRingsScene";
 import { CelebrateCrownButton } from "@/components/timepiece/CelebrateCrownButton";
@@ -14,7 +15,7 @@ import {
 } from "@/editions/catalog";
 import type { EvolutionStyleId, SculptureEdition } from "@/editions/types";
 import { useTimepieceState } from "@/hooks/useTimepieceState";
-import { unlockCinematicAudio } from "@/lib/cinematic-audio";
+import { cinematicAudio } from "@/lib/cinematic-audio";
 import {
   breakDownSeconds,
   type MilestoneIdentity,
@@ -71,6 +72,17 @@ export function MilestoneExperience() {
     useState<SculptureSequenceCommand | null>(null);
   const [isReplaySequenceRunning, setIsReplaySequenceRunning] = useState(false);
   const [isDevStudioOpen, setIsDevStudioOpen] = useState(false);
+  const [isAudioMuted, setIsAudioMuted] = useState(false);
+
+  useEffect(() => {
+    setIsAudioMuted(cinematicAudio.isMuted());
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    cinematicAudio.unlock();
+    const nextMuted = cinematicAudio.toggleMute();
+    setIsAudioMuted(nextMuted);
+  }, []);
 
   const effectiveActiveEdition = devOverrideEdition ?? calendarTargetEdition;
 
@@ -89,7 +101,8 @@ export function MilestoneExperience() {
       kind: SculptureSequenceCommand["kind"],
       fromEdition: SculptureEdition,
       toEdition: SculptureEdition,
-      styleOverride?: EvolutionStyleId | null
+      styleOverride?: EvolutionStyleId | null,
+      playbackRate = 1.0
     ) => {
       commandCounterRef.current += 1;
       setSequenceCommand({
@@ -98,6 +111,7 @@ export function MilestoneExperience() {
         fromEdition,
         toEdition,
         styleOverride: styleOverride ?? null,
+        playbackRate,
       });
     },
     []
@@ -276,7 +290,7 @@ export function MilestoneExperience() {
    */
   const startFullCelebrationReplay = useCallback(() => {
     if (!snapshot.isCelebrateUnlocked || isReplaySequenceRunning) return;
-    unlockCinematicAudio();
+    cinematicAudio.unlock();
 
     if (gracefulCloseTimerRef.current) {
       clearTimeout(gracefulCloseTimerRef.current);
@@ -308,7 +322,7 @@ export function MilestoneExperience() {
 
   const handleCelebrateButtonClick = useCallback(() => {
     if (!snapshot.isCelebrateUnlocked || isReplaySequenceRunning) return;
-    unlockCinematicAudio();
+    cinematicAudio.unlock();
 
     const hasAlreadyPlayed = playedMilestoneKey === snapshot.milestone.key;
     if (hasAlreadyPlayed) {
@@ -360,6 +374,7 @@ export function MilestoneExperience() {
 
   const handleSequenceComplete = useCallback(
     (_commandId: number, kind: SculptureSequenceCommand["kind"]) => {
+      setSequenceCommand(null);
       if (kind !== "replay-full") return;
       setIsReplaySequenceRunning(false);
     },
@@ -407,34 +422,42 @@ export function MilestoneExperience() {
 
   // Dev Studio Callbacks
   const handleDevTriggerEvolution = useCallback(
-    (nextEd: SculptureEdition, styleOverride: EvolutionStyleId | null) => {
-      unlockCinematicAudio();
+    (
+      nextEd: SculptureEdition,
+      styleOverride: EvolutionStyleId | null,
+      playbackRate = 1.0
+    ) => {
+      cinematicAudio.unlock();
       const prev = effectiveActiveEdition;
       setDevOverrideEdition(nextEd);
-      dispatchCommand("evolve", prev, nextEd, styleOverride);
+      dispatchCommand("evolve", prev, nextEd, styleOverride, playbackRate);
     },
     [effectiveActiveEdition, dispatchCommand]
   );
 
-  const handleDevTestFullReplay = useCallback(() => {
-    if (isReplaySequenceRunning) return;
-    unlockCinematicAudio();
-    const targetEd = effectiveActiveEdition;
-    const prevEd =
-      calendarPreviousEdition.id === targetEd.id
-        ? INITIAL_FALLBACK_EDITION
-        : calendarPreviousEdition;
-    setIsReplaySequenceRunning(true);
-    dispatchCommand("replay-full", prevEd, targetEd);
-  }, [
-    isReplaySequenceRunning,
-    effectiveActiveEdition,
-    calendarPreviousEdition,
-    dispatchCommand,
-  ]);
+  const handleDevTestFullReplay = useCallback(
+    (playbackRate = 1.0) => {
+      if (isReplaySequenceRunning) return;
+      cinematicAudio.unlock();
+      const targetEd = effectiveActiveEdition;
+      const prevEd =
+        calendarPreviousEdition.id === targetEd.id
+          ? INITIAL_FALLBACK_EDITION
+          : calendarPreviousEdition;
+      setIsReplaySequenceRunning(true);
+      dispatchCommand("replay-full", prevEd, targetEd, null, playbackRate);
+    },
+    [
+      isReplaySequenceRunning,
+      effectiveActiveEdition,
+      calendarPreviousEdition,
+      dispatchCommand,
+    ]
+  );
 
   const handleDevSnapEdition = useCallback(
     (ed: SculptureEdition) => {
+      cinematicAudio.stopActiveSequence(0.1);
       setIsReplaySequenceRunning(false);
       setDevOverrideEdition(ed);
       dispatchCommand("snap", ed, ed);
@@ -443,6 +466,7 @@ export function MilestoneExperience() {
   );
 
   const handleDevResetLive = useCallback(() => {
+    cinematicAudio.stopActiveSequence(0.1);
     setIsReplaySequenceRunning(false);
     setDevOverrideEdition(null);
     dispatchCommand("snap", calendarTargetEdition, calendarTargetEdition);
@@ -470,8 +494,8 @@ export function MilestoneExperience() {
         onSequenceComplete={handleSequenceComplete}
       />
 
-      {/* Minimalist Upper-Left Wordmark */}
-      <header className="pointer-events-none relative z-10 w-full px-7 pt-7 sm:px-12 sm:pt-10 flex items-center justify-between animate-scene-entrance">
+      {/* Minimalist Upper-Left Wordmark & Discreet Upper-Right Mute Control */}
+      <header className="pointer-events-none relative z-10 w-full px-7 pt-6 sm:px-12 sm:pt-9 flex items-center justify-between animate-scene-entrance">
         <h1
           ref={wordmarkRef}
           tabIndex={-1}
@@ -479,6 +503,20 @@ export function MilestoneExperience() {
         >
           {MILESTONE_CONFIG.brandCrest}
         </h1>
+
+        <button
+          type="button"
+          onClick={handleToggleMute}
+          aria-pressed={isAudioMuted}
+          aria-label={isAudioMuted ? "Unmute sound" : "Mute sound"}
+          className="pointer-events-auto inline-flex items-center justify-center min-w-[44px] min-h-[44px] -mr-2.5 rounded-full text-[var(--text-muted)]/65 hover:text-[var(--text-primary)] transition-colors duration-300 cursor-pointer"
+        >
+          {isAudioMuted ? (
+            <SpeakerSlash size={16} weight="light" aria-hidden="true" />
+          ) : (
+            <SpeakerHigh size={16} weight="light" aria-hidden="true" />
+          )}
+        </button>
       </header>
 
       {/* Centered Floating Countdown & Translucent Celebrate CTA */}

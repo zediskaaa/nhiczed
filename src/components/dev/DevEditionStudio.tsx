@@ -14,9 +14,10 @@ interface DevEditionStudioProps {
   isBusy: boolean;
   onTriggerEvolution: (
     nextEdition: SculptureEdition,
-    styleOverride: EvolutionStyleId | null
+    styleOverride: EvolutionStyleId | null,
+    playbackRate?: number
   ) => void;
-  onTestFullReplay: () => void;
+  onTestFullReplay: (playbackRate?: number) => void;
   onSnapEdition: (edition: SculptureEdition) => void;
   onResetToLiveCalendar: () => void;
   onCloseStudio: () => void;
@@ -38,6 +39,7 @@ export function DevEditionStudio({
     "diamond-crystal"
   );
   const [selectedStyle, setSelectedStyle] = useState<string>("auto");
+  const [playbackRate, setPlaybackRate] = useState<number>(1.0);
 
   const resolveSelected = (): SculptureEdition => {
     return (
@@ -51,7 +53,7 @@ export function DevEditionStudio({
     const target = resolveSelected();
     const override =
       selectedStyle === "auto" ? null : (selectedStyle as EvolutionStyleId);
-    onTriggerEvolution(target, override);
+    onTriggerEvolution(target, override, playbackRate);
   };
 
   return (
@@ -121,23 +123,45 @@ export function DevEditionStudio({
           </select>
         </label>
 
-        <div className="grid grid-cols-2 gap-2 pt-1.5">
+        <div className="flex items-center justify-between pt-0.5">
+          <span className="text-[10px] uppercase tracking-[0.18em] text-[#8B969C]">
+            Playback Speed
+          </span>
+          <div className="inline-flex rounded-md border border-white/12 overflow-hidden">
+            {[1.0, 0.5].map((rate) => (
+              <button
+                key={rate}
+                type="button"
+                onClick={() => setPlaybackRate(rate)}
+                className={`px-2.5 py-1 text-[10px] cursor-pointer transition-colors ${
+                  playbackRate === rate
+                    ? "bg-white/16 text-[#F0F2F4]"
+                    : "text-[#8B969C] hover:text-[#F0F2F4]"
+                }`}
+              >
+                {rate === 1 ? "1.0x" : "0.5x Slow"}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 pt-1">
           <button
             type="button"
             disabled={isBusy}
             onClick={handlePlayEvolution}
             className="col-span-2 h-9 rounded-lg border border-white/25 bg-white/10 hover:bg-white/16 disabled:opacity-45 text-[#F0F2F4] text-xs font-normal tracking-[0.04em] transition-colors cursor-pointer"
           >
-            Play 6-Phase Evolution
+            Play Continuous Evolution
           </button>
 
           <button
             type="button"
             disabled={isBusy}
-            onClick={onTestFullReplay}
+            onClick={() => onTestFullReplay(playbackRate)}
             className="col-span-2 h-8 rounded-lg border border-white/18 bg-white/5 hover:bg-white/10 disabled:opacity-45 text-[#C6CDD2] text-[11px] transition-colors cursor-pointer"
           >
-            Test Full Celebrate Again Rewind → Evolve
+            Test Full Celebrate Again Replay
           </button>
 
           <button

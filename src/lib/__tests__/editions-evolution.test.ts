@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   CURATED_EDITION_LIST,
+  MATERIAL_EDITION_PRESETS,
   computePerceptualDeltaE,
   resolveEditionForYearMonth,
 } from "@/editions/catalog";
 import {
   EVOLUTION_STYLE_MODULES,
+  EVOLUTION_TIMING_CONSTANTS,
   evaluateRewindFrame,
 } from "@/editions/evolution-choreography";
+import { resolveSoundProfileForEdition } from "@/lib/cinematic-audio";
 import {
   evaluateTimepieceState,
   zonedWallClockToEpochMs,
@@ -89,52 +92,59 @@ describe("Extensible 64-Edition Catalog & 6-Phase Evolution System", () => {
     ).toBeGreaterThanOrEqual(16);
   });
 
-  it("progresses cleanly through pre-evolution shake, impact, continuous wave, zero-snap settlement, and reverse rewind across all 15 styles", () => {
+  it("enforces strictly monotonic zero-hesitation forward progression, exact 2π closure, and seamless rewind across all 15 styles", () => {
     const modules = Object.values(EVOLUTION_STYLE_MODULES);
     expect(modules.length).toBe(15);
 
     for (const mod of modules) {
-      const p1 = mod.evaluateFrame(0.1);
-      const p2 = mod.evaluateFrame(0.36);
-      const p3 = mod.evaluateFrame(0.44);
-      const p4 = mod.evaluateFrame(0.66);
-      const p5 = mod.evaluateFrame(0.92);
+      let prevYaw = -1;
+      let prevWave = -1;
+
+      // Sample 200 fine steps to mathematically guarantee zero mid-shot reversals or steps
+      for (let i = 0; i <= 200; i++) {
+        const t = i / 200;
+        const f = mod.evaluateFrame(t);
+        expect(f.extraGroupYaw).toBeGreaterThanOrEqual(prevYaw - 1e-7);
+        expect(f.shaderWaveProgress).toBeGreaterThanOrEqual(prevWave - 1e-7);
+        prevYaw = f.extraGroupYaw;
+        prevWave = f.shaderWaveProgress;
+      }
+
+      const preImpact = mod.evaluateFrame(EVOLUTION_TIMING_CONSTANTS.IMPACT_NORM - 0.03);
+      const atImpact = mod.evaluateFrame(EVOLUTION_TIMING_CONSTANTS.IMPACT_NORM + 0.02);
+      const midWave = mod.evaluateFrame(0.62);
       const done = mod.evaluateFrame(1.0);
 
-      expect(p1.phase).toBe("awakening");
-      // Pre-evolution progressive camera shake builds BEFORE material wave
-      expect(p2.phase).toBe("energy-accumulation");
-      expect(p2.cameraShakeIntensity).toBeGreaterThan(0.05);
-      expect(p2.shaderWaveProgress).toBe(0);
+      expect(preImpact.cameraShakeIntensity).toBeGreaterThan(0.05);
+      expect(preImpact.shaderWaveProgress).toBe(0);
+      expect(atImpact.impactPulse).toBeGreaterThan(0);
+      expect(atImpact.shockwaveProgress).toBeGreaterThanOrEqual(0);
+      expect(midWave.shaderWaveProgress).toBeGreaterThan(0.2);
+      expect(midWave.shaderWaveProgress).toBeLessThan(0.95);
 
-      // Controlled transformation impact peaks and ignites continuous wave
-      expect(p3.phase).toBe("transformation-impact");
-      expect(p3.impactPulse).toBeGreaterThan(0);
-      expect(p3.shockwaveProgress).toBeGreaterThanOrEqual(0);
-
-      // Continuous surface propagation
-      expect(p4.phase).toBe("continuous-evolution");
-      expect(p4.shaderWaveProgress).toBeGreaterThan(0.2);
-      expect(p4.shaderWaveProgress).toBeLessThan(0.95);
-
-      // Final settlement & smooth zero-snap return to resting poise
-      expect(p5.phase).toBe("final-settlement");
+      // Exact full 360° (2π) closure guarantees zero reverse-spin snap on ambient handoff
+      expect(done.extraGroupYaw).toBeCloseTo(Math.PI * 2, 5);
       expect(done.shaderWaveProgress).toBeCloseTo(1, 5);
       expect(done.ringSeparationZ).toBeCloseTo(0, 5);
-      expect(done.extraGroupYaw).toBeCloseTo(0, 5);
       expect(done.cameraShakeIntensity).toBe(0);
     }
 
-    // Verify Reverse-Evolution Rewind smoothly restores wave=0 for Celebrate Again
-    const rwStart = evaluateRewindFrame(0.0, false);
-    const rwMid = evaluateRewindFrame(0.5, false);
-    const rwEnd = evaluateRewindFrame(1.0, false);
-    const hold = evaluateRewindFrame(0.5, true);
-
+    // Verify continuous rewind cleanly reaches wave=0 without dead holds
+    const rwStart = evaluateRewindFrame(0.0);
+    const rwMid = evaluateRewindFrame(0.5);
+    const rwEnd = evaluateRewindFrame(1.0);
     expect(rwStart.shaderWaveProgress).toBeCloseTo(1, 3);
     expect(rwMid.shaderWaveProgress).toBeLessThan(0.7);
     expect(rwEnd.shaderWaveProgress).toBeCloseTo(0, 3);
-    expect(hold.phase).toBe("anticipation");
-    expect(hold.shaderWaveProgress).toBe(0);
+    expect(rwEnd.extraGroupYaw).toBeCloseTo(0, 5);
+  });
+
+  it("maps each material family to its dedicated modular sound profile", () => {
+    expect(resolveSoundProfileForEdition(MATERIAL_EDITION_PRESETS["brushed-titanium"]).id).toBe("titanium");
+    expect(resolveSoundProfileForEdition(MATERIAL_EDITION_PRESETS["liquid-silver"]).id).toBe("liquid-metal");
+    expect(resolveSoundProfileForEdition(MATERIAL_EDITION_PRESETS["emerald-chrome"]).id).toBe("crystal");
+    expect(resolveSoundProfileForEdition(MATERIAL_EDITION_PRESETS["obsidian-chrome"]).id).toBe("obsidian");
+    expect(resolveSoundProfileForEdition(MATERIAL_EDITION_PRESETS["iridescent-chrome"]).id).toBe("iridescent");
+    expect(resolveSoundProfileForEdition(MATERIAL_EDITION_PRESETS["diamond-crystal"]).id).toBe("anniversary");
   });
 });

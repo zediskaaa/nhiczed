@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import { X } from "@phosphor-icons/react";
 import type { CelebrationExperienceProps } from "@/celebrations/types";
 import { MilestoneNumberReveal } from "@/components/celebration/MilestoneNumberReveal";
-import { MiniatureSculpture } from "@/components/celebration/MiniatureSculpture";
 import { deriveCelebrationTheme } from "@/editions/theme-bridge";
 
 export function AnniversaryCelebration({
@@ -24,7 +23,6 @@ export function AnniversaryCelebration({
   const [isButtonHovered, setIsButtonHovered] = useState(false);
   const [isCloseHovered, setIsCloseHovered] = useState(false);
 
-  // Sovereign annual anniversary reveal cadence (previous year -> current anniversary year)
   useEffect(() => {
     const reduced =
       typeof window !== "undefined" &&
@@ -35,10 +33,10 @@ export function AnniversaryCelebration({
     }
 
     setStepStage(0);
-    const t1 = setTimeout(() => setStepStage(1), 140);
-    const t2 = setTimeout(() => setStepStage(2), 1180);
-    const t3 = setTimeout(() => setStepStage(3), 1540);
-    const t4 = setTimeout(() => setStepStage(4), 1900);
+    const t1 = setTimeout(() => setStepStage(1), 90);
+    const t2 = setTimeout(() => setStepStage(2), 960);
+    const t3 = setTimeout(() => setStepStage(3), 1300);
+    const t4 = setTimeout(() => setStepStage(4), 1640);
 
     return () => {
       clearTimeout(t1);
@@ -55,7 +53,7 @@ export function AnniversaryCelebration({
   return (
     <div
       key={replayCount}
-      className="relative flex flex-col items-center text-center px-8 pt-10 pb-11 sm:px-11 sm:pt-12 sm:pb-12"
+      className="relative flex flex-col items-center text-center px-8 pt-12 pb-11 sm:px-10 sm:pt-14 sm:pb-12"
     >
       <button
         type="button"
@@ -81,21 +79,8 @@ export function AnniversaryCelebration({
         />
       </button>
 
-      {/* Live Animated 3-Ring Sovereign Miniature Sculpture */}
-      <div
-        className="transition-all duration-[950ms]"
-        style={{
-          transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)",
-          opacity: stepStage >= 1 ? 1 : 0,
-          transform: stepStage >= 1 ? "translateY(0)" : "translateY(10px)",
-        }}
-      >
-        <MiniatureSculpture edition={activeEdition} />
-      </div>
-
-      {/* Anniversary Date Overline */}
       <p
-        className="mt-2 text-[11px] font-normal uppercase tracking-[0.36em] transition-all duration-700"
+        className="text-[11px] font-normal uppercase tracking-[0.36em] transition-all duration-700"
         style={{
           color: theme.overlineColor,
           opacity: stepStage >= 1 ? 0.94 : 0,
@@ -105,21 +90,21 @@ export function AnniversaryCelebration({
         {milestone.formattedDateUpper}
       </p>
 
-      {/* Primary Centerpiece: Sculpted Metallic Anniversary Number (e.g. 1 -> 2nd) */}
       {currentYearCount !== null ? (
-        <div className="mt-2">
+        <div className="mt-4">
           <MilestoneNumberReveal
             previousNumber={previousYearCount}
             currentNumber={currentYearCount}
             ordinalSuffix={ordinalSuffix}
             theme={theme}
+            activeEdition={activeEdition}
             revealKey={replayCount}
           />
         </div>
       ) : null}
 
       <h2
-        className="mt-1 text-[24px] sm:text-[28px] font-extralight tracking-[0.04em] text-[#F0F2F4] transition-all duration-700"
+        className="mt-2 text-[24px] sm:text-[28px] font-extralight tracking-[0.04em] text-[#F0F2F4] transition-all duration-700"
         style={{
           transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)",
           opacity: stepStage >= 2 ? 1 : 0,
@@ -140,10 +125,10 @@ export function AnniversaryCelebration({
         >
           <span
             aria-hidden="true"
-            className="w-14 h-px mb-3.5"
+            className="w-12 h-px mb-3.5"
             style={{ background: theme.dividerGradient }}
           />
-          <p className="text-[13px] sm:text-[14px] font-light tracking-[0.2em] uppercase text-[#C6CDD2]">
+          <p className="text-[13px] font-light tracking-[0.2em] uppercase text-[#C6CDD2]">
             {isConcludingGracefully
               ? "Midnight Arrived"
               : milestone.durationDisplayLabel}
