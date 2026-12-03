@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CaretDown, SpeakerHigh, SpeakerSlash } from "@phosphor-icons/react";
+import { CaretDown, Moon, SpeakerHigh, SpeakerSlash, Sun } from "@phosphor-icons/react";
 import { SculptureBlueprintSection } from "@/components/blueprint/SculptureBlueprintSection";
 import { CelebrationModal } from "@/components/celebration/CelebrationModal";
 import { GuessColorOverlay } from "@/components/guess/GuessColorOverlay";
@@ -53,6 +53,7 @@ const DevEditionStudio = dynamic(
 
 const ZERO_COUNTDOWN = breakDownSeconds(0, false);
 const INITIAL_FALLBACK_EDITION = MATERIAL_EDITION_PRESETS["brushed-titanium"];
+const THEME_STORAGE_KEY = "nhiczed:v1:theme";
 
 export function MilestoneExperience() {
   const { snapshot, isHydrated } = useTimepieceState(MILESTONE_CONFIG);
@@ -95,6 +96,7 @@ export function MilestoneExperience() {
   >(null);
   const [isDevStudioOpen, setIsDevStudioOpen] = useState(false);
   const [isAudioMuted, setIsAudioMuted] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
 
   const ringGlowCounterRef = useRef(0);
   const wordmarkGlowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -124,12 +126,71 @@ export function MilestoneExperience() {
 
   useEffect(() => {
     setIsAudioMuted(cinematicAudio.isMuted());
+    try {
+      const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (savedTheme === "light" || savedTheme === "dark") {
+        setTheme(savedTheme);
+      }
+    } catch {
+      // Ignore storage access errors (e.g. iOS Safari Private Browsing)
+    }
+  }, []);
+
+  // Sync theme token attribute & iOS Safari dynamic browser chrome color
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+
+    const themeColor = theme === "light" ? "#F3F1EC" : "#080A0C";
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.name = "theme-color";
+      document.head.appendChild(meta);
+    }
+    meta.content = themeColor;
+  }, [theme]);
+
+  // Global iOS / iPadOS Web Audio unlock: wakes AVAudioSession on the very first
+  // touch or tap anywhere on the page, and re-arms after switching back from another app.
+  useEffect(() => {
+    const unlockOnGesture = () => {
+      cinematicAudio.unlock();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        cinematicAudio.unlock();
+      }
+    };
+
+    window.addEventListener("touchstart", unlockOnGesture, { passive: true });
+    window.addEventListener("pointerdown", unlockOnGesture, { passive: true });
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("touchstart", unlockOnGesture);
+      window.removeEventListener("pointerdown", unlockOnGesture);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, []);
 
   const handleToggleMute = useCallback(() => {
     cinematicAudio.unlock();
     const nextMuted = cinematicAudio.toggleMute();
     setIsAudioMuted(nextMuted);
+  }, []);
+
+  const handleToggleTheme = useCallback(() => {
+    cinematicAudio.unlock();
+    setTheme((prev) => {
+      const next: "dark" | "light" = prev === "dark" ? "light" : "dark";
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // Ignore storage write restrictions
+      }
+      cinematicAudio.playThemeToggleChime(next);
+      return next;
+    });
   }, []);
 
   // Persisted Guess & Reveal state for the currently active celebration milestone.
@@ -700,9 +761,10 @@ export function MilestoneExperience() {
 
   return (
     <div
+      data-theme={theme}
       data-mode={snapshot.mode}
       data-milestone={snapshot.milestone.kind}
-      className="relative w-full h-dvh overflow-hidden bg-[#080A0C]"
+      className="relative w-full h-dvh overflow-hidden bg-[var(--surface-void)] transition-colors duration-500"
     >
       {/* Interactive Full-Viewport 3D Kinetic Timepiece Hero (locked 100dvh, zero manual page scroll) */}
       <section
@@ -724,6 +786,7 @@ export function MilestoneExperience() {
       {isHydrated ? (
         <IntertwinedRingsScene
           mode={snapshot.mode}
+          theme={theme}
           activeEdition={displayedEdition}
           sequenceCommand={sequenceCommand}
           ringGlowCommand={ringGlowCommand}
@@ -759,15 +822,19 @@ export function MilestoneExperience() {
             tabIndex={isCinematicHudHidden ? -1 : 0}
             aria-label="Illuminate NHIC inner ring"
             onClick={() => handleIlluminateRing("nhic")}
-            className="py-2 -my-2 pr-1.5 uppercase tracking-[0.28em] transition-all duration-500 cursor-pointer hover:text-white rounded-sm"
+            className="py-2 -my-2 pr-1.5 uppercase tracking-[0.28em] transition-all duration-500 cursor-pointer hover:text-[var(--text-primary)] rounded-sm"
             style={{
               color:
                 activeGlowingName === "nhic" || activeGlowingName === "both"
-                  ? "#FFFFFF"
+                  ? theme === "light"
+                    ? "#14171C"
+                    : "#FFFFFF"
                   : undefined,
               textShadow:
                 activeGlowingName === "nhic" || activeGlowingName === "both"
-                  ? `0 0 14px ${displayedEdition.evolutionEdgeColor}B3`
+                  ? theme === "light"
+                    ? `0 0 12px ${displayedEdition.evolutionEdgeColor}75`
+                    : `0 0 14px ${displayedEdition.evolutionEdgeColor}B3`
                   : "none",
             }}
           >
@@ -779,12 +846,19 @@ export function MilestoneExperience() {
             tabIndex={isCinematicHudHidden ? -1 : 0}
             aria-label="Illuminate both rings"
             onClick={() => handleIlluminateRing("both")}
-            className="py-2 -my-2 px-1 uppercase tracking-[0.28em] text-[var(--text-primary)]/68 hover:text-white transition-all duration-500 cursor-pointer rounded-sm"
+            className="py-2 -my-2 px-1 uppercase tracking-[0.28em] text-[var(--text-primary)]/68 hover:text-[var(--text-primary)] transition-all duration-500 cursor-pointer rounded-sm"
             style={{
-              color: activeGlowingName === "both" ? "#FFFFFF" : undefined,
+              color:
+                activeGlowingName === "both"
+                  ? theme === "light"
+                    ? "#14171C"
+                    : "#FFFFFF"
+                  : undefined,
               textShadow:
                 activeGlowingName === "both"
-                  ? `0 0 14px ${displayedEdition.evolutionEdgeColor}B3`
+                  ? theme === "light"
+                    ? `0 0 12px ${displayedEdition.evolutionEdgeColor}75`
+                    : `0 0 14px ${displayedEdition.evolutionEdgeColor}B3`
                   : "none",
             }}
           >
@@ -796,15 +870,19 @@ export function MilestoneExperience() {
             tabIndex={isCinematicHudHidden ? -1 : 0}
             aria-label="Illuminate ZED outer ring"
             onClick={() => handleIlluminateRing("zed")}
-            className="py-2 -my-2 pl-1.5 uppercase tracking-[0.28em] transition-all duration-500 cursor-pointer hover:text-white rounded-sm"
+            className="py-2 -my-2 pl-1.5 uppercase tracking-[0.28em] transition-all duration-500 cursor-pointer hover:text-[var(--text-primary)] rounded-sm"
             style={{
               color:
                 activeGlowingName === "zed" || activeGlowingName === "both"
-                  ? "#FFFFFF"
+                  ? theme === "light"
+                    ? "#14171C"
+                    : "#FFFFFF"
                   : undefined,
               textShadow:
                 activeGlowingName === "zed" || activeGlowingName === "both"
-                  ? `0 0 14px ${displayedEdition.evolutionEdgeColor}B3`
+                  ? theme === "light"
+                    ? `0 0 12px ${displayedEdition.evolutionEdgeColor}75`
+                    : `0 0 14px ${displayedEdition.evolutionEdgeColor}B3`
                   : "none",
             }}
           >
@@ -812,24 +890,46 @@ export function MilestoneExperience() {
           </button>
         </h1>
 
-        <button
-          type="button"
-          onClick={handleToggleMute}
-          aria-pressed={isAudioMuted}
-          aria-label={isAudioMuted ? "Unmute sound" : "Mute sound"}
+        <div
           className={`${
             hasEntranceHudRevealed ? "pointer-events-auto" : "pointer-events-none"
-          } inline-flex items-center justify-center min-w-[44px] min-h-[44px] -mr-2.5 rounded-full text-[var(--text-muted)]/60 hover:text-[var(--text-primary)] transition-all duration-500 cursor-pointer`}
+          } flex items-center gap-0.5 -mr-2.5 transition-opacity duration-500`}
           style={{
             opacity: hasEntranceHudRevealed ? 1 : 0,
           }}
         >
-          {isAudioMuted ? (
-            <SpeakerSlash size={16} weight="light" aria-hidden="true" />
-          ) : (
-            <SpeakerHigh size={16} weight="light" aria-hidden="true" />
-          )}
-        </button>
+          <button
+            type="button"
+            onClick={handleToggleTheme}
+            aria-pressed={theme === "light"}
+            aria-label={
+              theme === "light" ? "Switch to dark mode" : "Switch to light mode"
+            }
+            title={theme === "light" ? "Dark mode" : "Light mode"}
+            className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full text-[var(--text-muted)]/70 hover:text-[var(--text-primary)] transition-colors duration-300 cursor-pointer"
+          >
+            {theme === "light" ? (
+              <Moon size={16} weight="light" aria-hidden="true" />
+            ) : (
+              <Sun size={16} weight="light" aria-hidden="true" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleMute}
+            aria-pressed={isAudioMuted}
+            aria-label={isAudioMuted ? "Unmute sound" : "Mute sound"}
+            title={isAudioMuted ? "Unmute sound" : "Mute sound"}
+            className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full text-[var(--text-muted)]/70 hover:text-[var(--text-primary)] transition-colors duration-300 cursor-pointer"
+          >
+            {isAudioMuted ? (
+              <SpeakerSlash size={16} weight="light" aria-hidden="true" />
+            ) : (
+              <SpeakerHigh size={16} weight="light" aria-hidden="true" />
+            )}
+          </button>
+        </div>
       </header>
 
       {/* Centered Floating Countdown & Translucent Celebrate CTA — 100% Hidden During Guess/Evolution/Celebration */}
@@ -917,12 +1017,15 @@ export function MilestoneExperience() {
       {/* Full-Screen Blueprint Concept Sheet — Slides smoothly up via Concept button (zero manual scroll) */}
       <SculptureBlueprintSection
         isOpen={isConceptOpen}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
         onBackToRings={handleBackToRings}
       />
 
       {/* Luxury Guess the Color Experience (First reveal only, conceals upcoming edition) */}
       <GuessColorOverlay
         isOpen={isGuessOverlayOpen}
+        theme={theme}
         milestoneDateLabel={snapshot.milestone.formattedDateUpper}
         options={guessOptions}
         config={GUESS_COLOR_CONFIG}
@@ -948,6 +1051,7 @@ export function MilestoneExperience() {
       {/* Modular Celebration Experience synchronized dynamically to the evolved 3D sculpture edition */}
       <CelebrationModal
         isOpen={isModalOpen}
+        theme={theme}
         milestone={modalMilestone}
         activeEdition={modalEdition}
         guessRecord={modalGuessRecord}

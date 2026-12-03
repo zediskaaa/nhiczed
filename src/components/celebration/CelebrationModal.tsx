@@ -12,6 +12,7 @@ import type {
 
 interface CelebrationModalProps {
   isOpen: boolean;
+  theme?: "dark" | "light";
   milestone: MilestoneIdentity;
   activeEdition: SculptureEdition;
   guessRecord?: PersistedMilestoneGuessRecord | null;
@@ -29,6 +30,7 @@ const EXIT_TRANSITION_MS = 460;
 
 export function CelebrationModal({
   isOpen,
+  theme: uiTheme = "dark",
   milestone,
   activeEdition,
   guessRecord = null,
@@ -147,8 +149,12 @@ export function CelebrationModal({
         style={{
           transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
           backgroundColor: showSurface
-            ? "rgba(6, 8, 10, 0.56)"
-            : "rgba(6, 8, 10, 0)",
+            ? uiTheme === "light"
+              ? "rgba(232, 228, 220, 0.58)"
+              : "rgba(6, 8, 10, 0.56)"
+            : uiTheme === "light"
+              ? "rgba(232, 228, 220, 0)"
+              : "rgba(6, 8, 10, 0)",
           backdropFilter: showSurface ? "blur(10px)" : "blur(0px)",
           WebkitBackdropFilter: showSurface ? "blur(10px)" : "blur(0px)",
         }}

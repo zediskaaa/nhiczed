@@ -157,13 +157,16 @@ function ProjectedWireframeGroup({
   runs,
   filterId,
   focusedRing = null,
+  theme = "dark",
 }: {
   runs: BatchedRibbonRun[];
   filterId: string;
   focusedRing?: BlueprintFocusedRing;
+  theme?: "dark" | "light";
 }) {
+  const isLight = theme === "light";
   return (
-    <g filter={`url(#${filterId})`}>
+    <g filter={isLight ? undefined : `url(#${filterId})`}>
       {runs.map((run, idx) => {
         const isInner = run.ring === "nhic";
         const isDimmed = focusedRing !== null && focusedRing !== run.ring;
@@ -172,40 +175,64 @@ function ProjectedWireframeGroup({
           <g
             key={idx}
             style={{
-              opacity: isDimmed ? 0.36 : 1,
+              opacity: isDimmed ? 0.32 : 1,
               transition: "opacity 360ms cubic-bezier(0.22, 1, 0.36, 1)",
             }}
           >
             <path
               d={run.centerD}
               fill="none"
-              stroke="#051635"
+              stroke={isLight ? "#EEF3F9" : "#051635"}
               strokeWidth={Math.max(1.2, r1(run.avgWidth * 0.86))}
               strokeLinecap="round"
               strokeLinejoin="round"
-              strokeOpacity="0.62"
+              strokeOpacity={isLight ? "0.88" : "0.62"}
             />
             <path
               d={run.centerD}
               fill="none"
-              stroke={isInner ? "#88C8FF" : "#6FB6FF"}
+              stroke={
+                isLight
+                  ? isInner
+                    ? "#356EC2"
+                    : "#2458A8"
+                  : isInner
+                    ? "#88C8FF"
+                    : "#6FB6FF"
+              }
               strokeWidth={run.avgWidth}
               strokeLinecap="round"
               strokeLinejoin="round"
               strokeOpacity={
-                isHighlighted
-                  ? isInner
-                    ? "0.42"
-                    : "0.38"
-                  : isInner
+                isLight
+                  ? isHighlighted
                     ? "0.28"
-                    : "0.24"
+                    : "0.17"
+                  : isHighlighted
+                    ? isInner
+                      ? "0.42"
+                      : "0.38"
+                    : isInner
+                      ? "0.28"
+                      : "0.24"
               }
             />
             <path
               d={run.outerD}
               fill="none"
-              stroke={isHighlighted ? "#FFFFFF" : isInner ? "#F0F8FF" : "#DFF0FF"}
+              stroke={
+                isLight
+                  ? isHighlighted
+                    ? "#092149"
+                    : isInner
+                      ? "#123770"
+                      : "#1A4990"
+                  : isHighlighted
+                    ? "#FFFFFF"
+                    : isInner
+                      ? "#F0F8FF"
+                      : "#DFF0FF"
+              }
               strokeWidth={
                 isHighlighted
                   ? isInner
@@ -222,7 +249,7 @@ function ProjectedWireframeGroup({
             <path
               d={run.innerD}
               fill="none"
-              stroke="#8DC6FF"
+              stroke={isLight ? "#3E72BC" : "#8DC6FF"}
               strokeWidth={isInner ? "0.72" : "0.8"}
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -238,6 +265,7 @@ function ProjectedWireframeGroup({
 interface MiniRingBlueprintIconProps {
   variant: "outer" | "inner";
   isActive?: boolean;
+  theme?: "dark" | "light";
 }
 
 /**
@@ -247,8 +275,10 @@ interface MiniRingBlueprintIconProps {
 export function MiniRingBlueprintIcon({
   variant,
   isActive = false,
+  theme = "dark",
 }: MiniRingBlueprintIconProps) {
   const isOuter = variant === "outer";
+  const isLight = theme === "light";
   const rx = isOuter ? 22 : 17;
   const ry = isOuter ? 14 : 11;
   const bandStroke = isOuter ? 4.8 : 3.2;
@@ -280,24 +310,26 @@ export function MiniRingBlueprintIcon({
           x2="100%"
           y2="100%"
         >
-          <stop offset="0%" stopColor="#F0F8FF" />
-          <stop offset="50%" stopColor="#8CC6FF" />
-          <stop offset="100%" stopColor="#D6ECFF" />
+          <stop offset="0%" stopColor={isLight ? "#103266" : "#F0F8FF"} />
+          <stop offset="50%" stopColor={isLight ? "#2E69BD" : "#8CC6FF"} />
+          <stop offset="100%" stopColor={isLight ? "#18468B" : "#D6ECFF"} />
         </linearGradient>
       </defs>
 
       <g transform="rotate(-44 32 32)">
-        <ellipse
-          cx="32"
-          cy="32"
-          rx={rx}
-          ry={ry}
-          fill="none"
-          stroke="#6CB4FF"
-          strokeWidth={bandStroke + 2.4}
-          strokeOpacity={isActive ? 0.36 : 0.2}
-          filter={`url(#bpMiniGlow-${variant})`}
-        />
+        {!isLight ? (
+          <ellipse
+            cx="32"
+            cy="32"
+            rx={rx}
+            ry={ry}
+            fill="none"
+            stroke="#6CB4FF"
+            strokeWidth={bandStroke + 2.4}
+            strokeOpacity={isActive ? 0.36 : 0.2}
+            filter={`url(#bpMiniGlow-${variant})`}
+          />
+        ) : null}
         <ellipse
           cx="32"
           cy="32"
@@ -306,7 +338,7 @@ export function MiniRingBlueprintIcon({
           fill="none"
           stroke={`url(#bpMiniGrad-${variant})`}
           strokeWidth={bandStroke}
-          strokeOpacity={isActive ? 0.45 : 0.28}
+          strokeOpacity={isLight ? (isActive ? 0.28 : 0.16) : isActive ? 0.45 : 0.28}
         />
         <ellipse
           cx="32"
@@ -314,7 +346,7 @@ export function MiniRingBlueprintIcon({
           rx={rx + bandStroke * 0.48}
           ry={ry + bandStroke * 0.48}
           fill="none"
-          stroke="#E6F4FF"
+          stroke={isLight ? "#123872" : "#E6F4FF"}
           strokeWidth="1.05"
           strokeOpacity={isActive ? 0.98 : 0.85}
         />
@@ -324,7 +356,7 @@ export function MiniRingBlueprintIcon({
           rx={rx - bandStroke * 0.48}
           ry={ry - bandStroke * 0.48}
           fill="none"
-          stroke="#98CCFF"
+          stroke={isLight ? "#366AB5" : "#98CCFF"}
           strokeWidth="0.85"
           strokeOpacity={isActive ? 0.88 : 0.65}
         />
@@ -336,6 +368,7 @@ export function MiniRingBlueprintIcon({
 export interface BlueprintDiagramProps {
   isOpen?: boolean;
   focusedRing?: BlueprintFocusedRing;
+  theme?: "dark" | "light";
 }
 
 /**
@@ -347,7 +380,15 @@ export interface BlueprintDiagramProps {
 export function OrthographicViewsDiagram({
   isOpen = true,
   focusedRing = null,
+  theme = "dark",
 }: BlueprintDiagramProps = {}) {
+  const isLight = theme === "light";
+  const extLine = isLight ? "#4B7AB9" : "#75A9DF";
+  const dimLine = isLight ? "#2A5DA6" : "#9BC8F5";
+  const dimText = isLight ? "#15386B" : "#C7E2FC";
+  const viewLabel = isLight ? "#274E87" : "#A6C8EB";
+  const crosshair = isLight ? "#4E7EC0" : "#6FA6E0";
+
   const f = {
     minX: r1(FRONT_PROJECTION.bounds.minX),
     maxX: r1(FRONT_PROJECTION.bounds.maxX),
@@ -401,7 +442,7 @@ export function OrthographicViewsDiagram({
             markerHeight="5.5"
             orient="auto"
           >
-            <path d="M 7 1.5 L 1 4 L 7 6.5" fill="none" stroke="#9BC8F5" strokeWidth="1" />
+            <path d="M 7 1.5 L 1 4 L 7 6.5" fill="none" stroke={dimLine} strokeWidth="1" />
           </marker>
           <marker
             id="bpArrowEnd"
@@ -412,7 +453,7 @@ export function OrthographicViewsDiagram({
             markerHeight="5.5"
             orient="auto"
           >
-            <path d="M 1 1.5 L 7 4 L 1 6.5" fill="none" stroke="#9BC8F5" strokeWidth="1" />
+            <path d="M 1 1.5 L 7 4 L 1 6.5" fill="none" stroke={dimLine} strokeWidth="1" />
           </marker>
         </defs>
 
@@ -420,15 +461,14 @@ export function OrthographicViewsDiagram({
         <g transform="translate(0, 0)">
           <g style={viewReveal(410)}>
             <g className={focusedRing ? undefined : "bp-ortho-view-1"}>
-              {/* Horizontal dimension Ø 240 mm locked to exact projected X tangents */}
-              <line x1={f.minX} y1="22" x2={f.minX} y2={f.minY + 10} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
-              <line x1={f.maxX} y1="22" x2={f.maxX} y2={f.minY + 10} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+              <line x1={f.minX} y1="22" x2={f.minX} y2={f.minY + 10} stroke={extLine} strokeWidth="0.6" strokeOpacity="0.55" />
+              <line x1={f.maxX} y1="22" x2={f.maxX} y2={f.minY + 10} stroke={extLine} strokeWidth="0.6" strokeOpacity="0.55" />
               <line
                 x1={f.minX + 2}
                 y1="26"
                 x2={f.maxX - 2}
                 y2="26"
-                stroke="#9BC8F5"
+                stroke={dimLine}
                 strokeWidth="0.75"
                 markerStart="url(#bpArrowStart)"
                 markerEnd="url(#bpArrowEnd)"
@@ -437,7 +477,7 @@ export function OrthographicViewsDiagram({
                 x={(f.minX + f.maxX) * 0.5}
                 y="18"
                 textAnchor="middle"
-                fill="#C7E2FC"
+                fill={dimText}
                 fontSize="8.5"
                 letterSpacing="0.06em"
                 fontWeight="300"
@@ -445,15 +485,14 @@ export function OrthographicViewsDiagram({
                 Ø 240 mm
               </text>
 
-              {/* Vertical dimension 200 mm locked to exact projected Y tangents */}
-              <line x1="18" y1={f.minY} x2={f.minX + 6} y2={f.minY} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
-              <line x1="18" y1={f.maxY} x2={f.minX + 6} y2={f.maxY} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+              <line x1="18" y1={f.minY} x2={f.minX + 6} y2={f.minY} stroke={extLine} strokeWidth="0.6" strokeOpacity="0.55" />
+              <line x1="18" y1={f.maxY} x2={f.minX + 6} y2={f.maxY} stroke={extLine} strokeWidth="0.6" strokeOpacity="0.55" />
               <line
                 x1="22"
                 y1={f.minY + 2}
                 x2="22"
                 y2={f.maxY - 2}
-                stroke="#9BC8F5"
+                stroke={dimLine}
                 strokeWidth="0.75"
                 markerStart="url(#bpArrowStart)"
                 markerEnd="url(#bpArrowEnd)"
@@ -462,7 +501,7 @@ export function OrthographicViewsDiagram({
                 x="13"
                 y={(f.minY + f.maxY) * 0.5}
                 textAnchor="middle"
-                fill="#C7E2FC"
+                fill={dimText}
                 fontSize="8.2"
                 letterSpacing="0.06em"
                 fontWeight="300"
@@ -471,21 +510,21 @@ export function OrthographicViewsDiagram({
                 200 mm
               </text>
 
-              {/* Dashed center crosshairs */}
-              <line x1="36" y1="86" x2="160" y2="86" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
-              <line x1="98" y1="36" x2="98" y2="136" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
+              <line x1="36" y1="86" x2="160" y2="86" stroke={crosshair} strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
+              <line x1="98" y1="36" x2="98" y2="136" stroke={crosshair} strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
 
               <ProjectedWireframeGroup
                 runs={FRONT_RUNS}
                 filterId="bpOrthoGlow"
                 focusedRing={focusedRing}
+                theme={theme}
               />
 
               <text
                 x="98"
                 y="153"
                 textAnchor="middle"
-                fill="#A6C8EB"
+                fill={viewLabel}
                 fontSize="8.5"
                 letterSpacing="0.22em"
                 fontWeight="400"
@@ -500,14 +539,14 @@ export function OrthographicViewsDiagram({
         <g transform="translate(184, 0)">
           <g style={viewReveal(520)}>
             <g className={focusedRing ? undefined : "bp-ortho-view-2"}>
-              <line x1={s.minX} y1="22" x2={s.minX} y2={s.minY + 12} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
-              <line x1={s.maxX} y1="22" x2={s.maxX} y2={s.minY + 12} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+              <line x1={s.minX} y1="22" x2={s.minX} y2={s.minY + 12} stroke={extLine} strokeWidth="0.6" strokeOpacity="0.55" />
+              <line x1={s.maxX} y1="22" x2={s.maxX} y2={s.minY + 12} stroke={extLine} strokeWidth="0.6" strokeOpacity="0.55" />
               <line
                 x1={s.minX + 2}
                 y1="26"
                 x2={s.maxX - 2}
                 y2="26"
-                stroke="#9BC8F5"
+                stroke={dimLine}
                 strokeWidth="0.75"
                 markerStart="url(#bpArrowStart)"
                 markerEnd="url(#bpArrowEnd)"
@@ -516,7 +555,7 @@ export function OrthographicViewsDiagram({
                 x={(s.minX + s.maxX) * 0.5}
                 y="18"
                 textAnchor="middle"
-                fill="#C7E2FC"
+                fill={dimText}
                 fontSize="8.5"
                 letterSpacing="0.06em"
                 fontWeight="300"
@@ -524,20 +563,21 @@ export function OrthographicViewsDiagram({
                 90 mm
               </text>
 
-              <line x1="12" y1="86" x2="76" y2="86" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
-              <line x1="44" y1="36" x2="44" y2="136" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
+              <line x1="12" y1="86" x2="76" y2="86" stroke={crosshair} strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
+              <line x1="44" y1="36" x2="44" y2="136" stroke={crosshair} strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
 
               <ProjectedWireframeGroup
                 runs={SIDE_RUNS}
                 filterId="bpOrthoGlow"
                 focusedRing={focusedRing}
+                theme={theme}
               />
 
               <text
                 x="44"
                 y="153"
                 textAnchor="middle"
-                fill="#A6C8EB"
+                fill={viewLabel}
                 fontSize="8.5"
                 letterSpacing="0.22em"
                 fontWeight="400"
@@ -552,14 +592,14 @@ export function OrthographicViewsDiagram({
         <g transform="translate(294, 0)">
           <g style={viewReveal(630)}>
             <g className={focusedRing ? undefined : "bp-ortho-view-3"}>
-              <line x1={t.minX} y1="22" x2={t.minX} y2={t.minY + 8} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
-              <line x1={t.maxX} y1="22" x2={t.maxX} y2={t.minY + 8} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+              <line x1={t.minX} y1="22" x2={t.minX} y2={t.minY + 8} stroke={extLine} strokeWidth="0.6" strokeOpacity="0.55" />
+              <line x1={t.maxX} y1="22" x2={t.maxX} y2={t.minY + 8} stroke={extLine} strokeWidth="0.6" strokeOpacity="0.55" />
               <line
                 x1={t.minX + 2}
                 y1="26"
                 x2={t.maxX - 2}
                 y2="26"
-                stroke="#9BC8F5"
+                stroke={dimLine}
                 strokeWidth="0.75"
                 markerStart="url(#bpArrowStart)"
                 markerEnd="url(#bpArrowEnd)"
@@ -568,7 +608,7 @@ export function OrthographicViewsDiagram({
                 x={(t.minX + t.maxX) * 0.5}
                 y="18"
                 textAnchor="middle"
-                fill="#C7E2FC"
+                fill={dimText}
                 fontSize="8.5"
                 letterSpacing="0.06em"
                 fontWeight="300"
@@ -576,20 +616,21 @@ export function OrthographicViewsDiagram({
                 Ø 240 mm
               </text>
 
-              <line x1="4" y1="86" x2="130" y2="86" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
-              <line x1="67" y1="54" x2="67" y2="118" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
+              <line x1="4" y1="86" x2="130" y2="86" stroke={crosshair} strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
+              <line x1="67" y1="54" x2="67" y2="118" stroke={crosshair} strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
 
               <ProjectedWireframeGroup
                 runs={TOP_RUNS}
                 filterId="bpOrthoGlow"
                 focusedRing={focusedRing}
+                theme={theme}
               />
 
               <text
                 x="67"
                 y="153"
                 textAnchor="middle"
-                fill="#A6C8EB"
+                fill={viewLabel}
                 fontSize="8.5"
                 letterSpacing="0.22em"
                 fontWeight="400"
@@ -611,7 +652,11 @@ export function OrthographicViewsDiagram({
  */
 export function MotionFlowDiagram({
   focusedRing = null,
+  theme = "dark",
 }: BlueprintDiagramProps = {}) {
+  const isLight = theme === "light";
+  const pillarPrefix = isLight ? "bp-pillar-light" : "bp-pillar";
+
   return (
     <div className="flex flex-col items-center">
       <svg
@@ -644,29 +689,27 @@ export function MotionFlowDiagram({
             markerHeight="5.5"
             orient="auto"
           >
-            <path d="M 1 2 L 8 5 L 1 8 Z" fill="#D8EEFF" />
+            <path d="M 1 2 L 8 5 L 1 8 Z" fill={isLight ? "#174282" : "#D8EEFF"} />
           </marker>
         </defs>
 
-        {/* Fine circular orbital guide drifting clockwise with silky precision */}
         <circle
           cx="90"
           cy="72"
           r="59"
           fill="none"
-          stroke="#72A9E0"
+          stroke={isLight ? "#4472B0" : "#72A9E0"}
           strokeWidth="0.65"
           strokeDasharray="2.5 3.5"
           strokeOpacity="0.46"
           className="bp-orbit-ring-drift"
         />
 
-        {/* Curved Motion Direction Arrows (fixed geometry + silky clockwise light tracers) */}
         <g>
           <path
             d="M 102 14 A 58 58 0 0 1 138 35"
             fill="none"
-            stroke="#A5D2FF"
+            stroke={isLight ? "#2A5EA8" : "#A5D2FF"}
             strokeWidth="1.1"
             strokeOpacity="0.62"
             markerEnd="url(#bpFlowArrow)"
@@ -674,16 +717,16 @@ export function MotionFlowDiagram({
           <path
             d="M 102 14 A 58 58 0 0 1 138 35"
             fill="none"
-            stroke="#F4FAFF"
+            stroke={isLight ? "#0C2C5E" : "#F4FAFF"}
             strokeWidth="1.55"
             strokeLinecap="round"
-            filter="url(#bpTracerGlow)"
+            filter={isLight ? undefined : "url(#bpTracerGlow)"}
             className="bp-flow-tracer-1"
           />
           <path
             d="M 74 128 A 58 58 0 0 1 38 103"
             fill="none"
-            stroke="#A5D2FF"
+            stroke={isLight ? "#2A5EA8" : "#A5D2FF"}
             strokeWidth="1.1"
             strokeOpacity="0.62"
             markerEnd="url(#bpFlowArrow)"
@@ -691,32 +734,38 @@ export function MotionFlowDiagram({
           <path
             d="M 74 128 A 58 58 0 0 1 38 103"
             fill="none"
-            stroke="#F4FAFF"
+            stroke={isLight ? "#0C2C5E" : "#F4FAFF"}
             strokeWidth="1.55"
             strokeLinecap="round"
-            filter="url(#bpTracerGlow)"
+            filter={isLight ? undefined : "url(#bpTracerGlow)"}
             className="bp-flow-tracer-2"
           />
         </g>
 
-        {/* Fixed Exact Projected Interlocked CAD Sculpture */}
         <ProjectedWireframeGroup
           runs={MOTION_RUNS}
           filterId="bpMotionGlow"
           focusedRing={focusedRing}
+          theme={theme}
         />
       </svg>
 
       <div className="mt-1.5 text-center">
-        <p className="text-[10px] font-normal uppercase tracking-[0.22em] text-[#CFE6FF]">
+        <p
+          className="text-[10px] font-normal uppercase tracking-[0.22em]"
+          style={{ color: isLight ? "#102F5C" : "#CFE6FF" }}
+        >
           Continuous Flow
         </p>
-        <p className="mt-1 text-[8.5px] font-light uppercase tracking-[0.18em] text-[#7DA6D4]">
-          <span className="bp-pillar-1">Lead</span>
-          <span className="mx-1.5 text-[#7DA6D4]/55">&middot;</span>
-          <span className="bp-pillar-2">Protect</span>
-          <span className="mx-1.5 text-[#7DA6D4]/55">&middot;</span>
-          <span className="bp-pillar-3">Grow</span>
+        <p
+          className="mt-1 text-[8.5px] font-light uppercase tracking-[0.18em]"
+          style={{ color: isLight ? "#365C92" : "#7DA6D4" }}
+        >
+          <span className={`${pillarPrefix}-1`}>Lead</span>
+          <span className="mx-1.5 opacity-55">&middot;</span>
+          <span className={`${pillarPrefix}-2`}>Protect</span>
+          <span className="mx-1.5 opacity-55">&middot;</span>
+          <span className={`${pillarPrefix}-3`}>Grow</span>
         </p>
       </div>
     </div>
@@ -732,9 +781,26 @@ export function MotionFlowDiagram({
 export function CrossSectionDetailDiagram({
   isOpen = true,
   focusedRing = null,
+  theme = "dark",
 }: BlueprintDiagramProps = {}) {
+  const isLight = theme === "light";
   const outerOpacity = focusedRing === "nhic" ? 0.34 : 1;
   const innerOpacity = focusedRing === "zed" ? 0.34 : 1;
+
+  const topContour = isLight ? "#18468B" : "#AED7FF";
+  const botContour = isLight ? "#2E63AE" : "#8AC2FC";
+  const meridianA = isLight ? "#4478BF" : "#9FD0FF";
+  const meridianB = isLight ? "#366AB5" : "#85BDF8";
+  const sheenColor = isLight ? "#0B2958" : "#F5FAFF";
+  const cutFill = isLight ? "#DCE8F6" : "#071B3E";
+  const cutStroke = isLight ? "#0F3268" : "#EFF8FF";
+  const cutStrokeActive = isLight ? "#071E42" : "#FFFFFF";
+  const hatchStroke = isLight ? "#2B5FA6" : "#B7DCFF";
+  const tickLine = isLight ? "#4B79B6" : "#7EB1E6";
+  const caliperLine = isLight ? "#1D4D91" : "#B6DAFF";
+  const caliperDot = isLight ? "#103266" : "#DDF0FF";
+  const dimText = isLight ? "#102F5C" : "#D4EAFE";
+  const subLabel = isLight ? "#3E669E" : "#7CA9D8";
 
   return (
     <div className="flex flex-col items-center w-full">
@@ -759,12 +825,12 @@ export function CrossSectionDetailDiagram({
             patternUnits="userSpaceOnUse"
             patternTransform="rotate(45)"
           >
-            <line x1="0" y1="0" x2="0" y2="5" stroke="#B7DCFF" strokeWidth="0.85" strokeOpacity="0.72" />
+            <line x1="0" y1="0" x2="0" y2="5" stroke={hatchStroke} strokeWidth="0.85" strokeOpacity="0.72" />
           </pattern>
           <linearGradient id="bpBodyFade" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#5AA4FF" stopOpacity="0.02" />
-            <stop offset="52%" stopColor="#6FB4FF" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#9ED2FF" stopOpacity="0.34" />
+            <stop offset="0%" stopColor={isLight ? "#265EA8" : "#5AA4FF"} stopOpacity="0.02" />
+            <stop offset="52%" stopColor={isLight ? "#265EA8" : "#6FB4FF"} stopOpacity={isLight ? "0.14" : "0.22"} />
+            <stop offset="100%" stopColor={isLight ? "#18468B" : "#9ED2FF"} stopOpacity={isLight ? "0.22" : "0.34"} />
           </linearGradient>
         </defs>
 
@@ -779,7 +845,7 @@ export function CrossSectionDetailDiagram({
             transform: isOpen ? "translate3d(0, 0, 0)" : "translate3d(-10px, 6px, 0)",
           }}
         >
-          <g filter="url(#bpSectionGlow)">
+          <g filter={isLight ? undefined : "url(#bpSectionGlow)"}>
             <path
               d="M 14 40 Q 70 25 124.7 34.1 L 107.3 57.9 Q 58 49 14 63 Z"
               fill="url(#bpBodyFade)"
@@ -788,15 +854,14 @@ export function CrossSectionDetailDiagram({
             <path
               d="M 14 40 Q 70 25 124.7 34.1"
               fill="none"
-              stroke="#AED7FF"
+              stroke={topContour}
               strokeWidth="1.0"
               strokeOpacity="0.88"
             />
-            {/* Silky metallic contour gleam drifting smoothly along the ZED oblong crown */}
             <path
               d="M 14 40 Q 70 25 124.7 34.1"
               fill="none"
-              stroke="#F5FAFF"
+              stroke={sheenColor}
               strokeWidth="1.5"
               strokeLinecap="round"
               className="bp-section-sheen-outer"
@@ -804,21 +869,21 @@ export function CrossSectionDetailDiagram({
             <path
               d="M 14 63 Q 58 49 107.3 57.9"
               fill="none"
-              stroke="#8AC2FC"
+              stroke={botContour}
               strokeWidth="0.95"
               strokeOpacity="0.78"
             />
             <path
               d="M 18 48 Q 66 35 104 44"
               fill="none"
-              stroke="#9FD0FF"
+              stroke={meridianA}
               strokeWidth="0.55"
               strokeOpacity="0.46"
             />
             <path
               d="M 16 55 Q 60 43 97.5 53.5"
               fill="none"
-              stroke="#85BDF8"
+              stroke={meridianB}
               strokeWidth="0.65"
               strokeOpacity="0.58"
             />
@@ -828,8 +893,8 @@ export function CrossSectionDetailDiagram({
               rx="20"
               ry="10"
               transform="rotate(-22 116 46)"
-              fill="#071B3E"
-              fillOpacity="0.72"
+              fill={cutFill}
+              fillOpacity={isLight ? "0.9" : "0.72"}
             />
             <ellipse
               cx="116"
@@ -838,22 +903,22 @@ export function CrossSectionDetailDiagram({
               ry="10"
               transform="rotate(-22 116 46)"
               fill="url(#bpCadHatch)"
-              stroke={focusedRing === "zed" ? "#FFFFFF" : "#EFF8FF"}
+              stroke={focusedRing === "zed" ? cutStrokeActive : cutStroke}
               strokeWidth={focusedRing === "zed" ? "1.45" : "1.25"}
             />
           </g>
 
           <g className="bp-caliper-outer">
-            <line x1="138" y1="34.1" x2="154" y2="34.1" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
-            <line x1="138" y1="57.9" x2="154" y2="57.9" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
-            <line x1="148" y1="35.1" x2="148" y2="56.9" stroke="#B6DAFF" strokeWidth="0.85" />
-            <circle cx="148" cy="35.1" r="1.2" fill="#DDF0FF" />
-            <circle cx="148" cy="56.9" r="1.2" fill="#DDF0FF" />
+            <line x1="138" y1="34.1" x2="154" y2="34.1" stroke={tickLine} strokeWidth="0.65" strokeOpacity="0.7" />
+            <line x1="138" y1="57.9" x2="154" y2="57.9" stroke={tickLine} strokeWidth="0.65" strokeOpacity="0.7" />
+            <line x1="148" y1="35.1" x2="148" y2="56.9" stroke={caliperLine} strokeWidth="0.85" />
+            <circle cx="148" cy="35.1" r="1.2" fill={caliperDot} />
+            <circle cx="148" cy="56.9" r="1.2" fill={caliperDot} />
           </g>
           <text
             x="160"
             y="44"
-            fill="#D4EAFE"
+            fill={dimText}
             fontSize="9.5"
             letterSpacing="0.06em"
             fontWeight="300"
@@ -863,7 +928,7 @@ export function CrossSectionDetailDiagram({
           <text
             x="160"
             y="55"
-            fill="#7CA9D8"
+            fill={subLabel}
             fontSize="6.4"
             letterSpacing="0.14em"
             fontWeight="400"
@@ -883,7 +948,7 @@ export function CrossSectionDetailDiagram({
             transform: isOpen ? "translate3d(0, 0, 0)" : "translate3d(-10px, 6px, 0)",
           }}
         >
-          <g filter="url(#bpSectionGlow)">
+          <g filter={isLight ? undefined : "url(#bpSectionGlow)"}>
             <path
               d="M 28 103 Q 76 92 121.4 98.6 L 110.6 113.4 Q 68 107 28 117 Z"
               fill="url(#bpBodyFade)"
@@ -892,15 +957,14 @@ export function CrossSectionDetailDiagram({
             <path
               d="M 28 103 Q 76 92 121.4 98.6"
               fill="none"
-              stroke="#AED7FF"
+              stroke={topContour}
               strokeWidth="0.95"
               strokeOpacity="0.85"
             />
-            {/* Silky metallic contour gleam drifting smoothly along the NHIC oblong crown */}
             <path
               d="M 28 103 Q 76 92 121.4 98.6"
               fill="none"
-              stroke="#F5FAFF"
+              stroke={sheenColor}
               strokeWidth="1.45"
               strokeLinecap="round"
               className="bp-section-sheen-inner"
@@ -908,14 +972,14 @@ export function CrossSectionDetailDiagram({
             <path
               d="M 28 117 Q 68 107 110.6 113.4"
               fill="none"
-              stroke="#8AC2FC"
+              stroke={botContour}
               strokeWidth="0.9"
               strokeOpacity="0.74"
             />
             <path
               d="M 30 110 Q 72 100 104.4 110.7"
               fill="none"
-              stroke="#85BDF8"
+              stroke={meridianB}
               strokeWidth="0.6"
               strokeOpacity="0.54"
             />
@@ -925,8 +989,8 @@ export function CrossSectionDetailDiagram({
               rx="12.5"
               ry="6.25"
               transform="rotate(-22 116 106)"
-              fill="#071B3E"
-              fillOpacity="0.72"
+              fill={cutFill}
+              fillOpacity={isLight ? "0.9" : "0.72"}
             />
             <ellipse
               cx="116"
@@ -935,22 +999,22 @@ export function CrossSectionDetailDiagram({
               ry="6.25"
               transform="rotate(-22 116 106)"
               fill="url(#bpCadHatch)"
-              stroke={focusedRing === "nhic" ? "#FFFFFF" : "#EFF8FF"}
+              stroke={focusedRing === "nhic" ? cutStrokeActive : cutStroke}
               strokeWidth={focusedRing === "nhic" ? "1.4" : "1.2"}
             />
           </g>
 
           <g className="bp-caliper-inner">
-            <line x1="136" y1="98.6" x2="154" y2="98.6" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
-            <line x1="136" y1="113.4" x2="154" y2="113.4" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
-            <line x1="148" y1="99.6" x2="148" y2="112.4" stroke="#B6DAFF" strokeWidth="0.85" />
-            <circle cx="148" cy="99.6" r="1.2" fill="#DDF0FF" />
-            <circle cx="148" cy="112.4" r="1.2" fill="#DDF0FF" />
+            <line x1="136" y1="98.6" x2="154" y2="98.6" stroke={tickLine} strokeWidth="0.65" strokeOpacity="0.7" />
+            <line x1="136" y1="113.4" x2="154" y2="113.4" stroke={tickLine} strokeWidth="0.65" strokeOpacity="0.7" />
+            <line x1="148" y1="99.6" x2="148" y2="112.4" stroke={caliperLine} strokeWidth="0.85" />
+            <circle cx="148" cy="99.6" r="1.2" fill={caliperDot} />
+            <circle cx="148" cy="112.4" r="1.2" fill={caliperDot} />
           </g>
           <text
             x="160"
             y="104"
-            fill="#D4EAFE"
+            fill={dimText}
             fontSize="9.5"
             letterSpacing="0.06em"
             fontWeight="300"
@@ -960,7 +1024,7 @@ export function CrossSectionDetailDiagram({
           <text
             x="160"
             y="115"
-            fill="#7CA9D8"
+            fill={subLabel}
             fontSize="6.4"
             letterSpacing="0.14em"
             fontWeight="400"
@@ -970,7 +1034,10 @@ export function CrossSectionDetailDiagram({
         </g>
       </svg>
 
-      <p className="mt-1.5 text-[9px] font-normal uppercase tracking-[0.22em] text-[#9DC3E8]">
+      <p
+        className="mt-1.5 text-[9px] font-normal uppercase tracking-[0.22em]"
+        style={{ color: isLight ? "#2A5187" : "#9DC3E8" }}
+      >
         Ring Profile (Section A-A)
       </p>
     </div>
@@ -980,11 +1047,16 @@ export function CrossSectionDetailDiagram({
 /**
  * Crisp footer emblem mirroring the double-intertwined rings insignia from the blueprint footer.
  */
-export function BlueprintEmblemMark() {
+export function BlueprintEmblemMark({
+  theme = "dark",
+}: {
+  theme?: "dark" | "light";
+} = {}) {
   return (
     <svg
       viewBox="0 0 42 24"
-      className="w-9 h-5 shrink-0 text-[#B4D8FF]"
+      className="w-9 h-5 shrink-0"
+      style={{ color: theme === "light" ? "#1E4B8E" : "#B4D8FF" }}
       aria-hidden="true"
     >
       <circle

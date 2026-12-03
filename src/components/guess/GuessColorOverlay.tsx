@@ -8,6 +8,7 @@ import { cinematicAudio } from "@/lib/cinematic-audio";
 
 interface GuessColorOverlayProps {
   isOpen: boolean;
+  theme?: "dark" | "light";
   /** Optional minimal ceremonial date label (e.g. "DECEMBER 3, 2026"). */
   milestoneDateLabel?: string;
   options: GuessSwatchOption[];
@@ -40,12 +41,14 @@ function hexToRgba(hex: string, alpha: number): string {
  */
 export function GuessColorOverlay({
   isOpen,
+  theme = "dark",
   options,
   config = GUESS_COLOR_CONFIG,
   onConfirmGuess,
   onSkipGuess,
   onDismiss,
 }: GuessColorOverlayProps) {
+  const isLight = theme === "light";
   const [shouldRender, setShouldRender] = useState(isOpen);
   const [isPresented, setIsPresented] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -188,7 +191,7 @@ export function GuessColorOverlay({
       aria-labelledby="guess-color-heading"
       aria-describedby="guess-color-instruction"
     >
-      {/* Subtle neutral dark studio veil keeping the previous-material 3D sculpture softly visible behind */}
+      {/* Subtle neutral studio veil keeping the previous-material 3D sculpture softly visible behind */}
       <div
         onClick={() => {
           if (!isConfirming) onDismiss();
@@ -198,23 +201,31 @@ export function GuessColorOverlay({
         style={{
           transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
           backgroundColor: isPresented
-            ? "rgba(6, 8, 10, 0.54)"
-            : "rgba(6, 8, 10, 0)",
+            ? isLight
+              ? "rgba(235, 231, 224, 0.62)"
+              : "rgba(6, 8, 10, 0.54)"
+            : isLight
+              ? "rgba(235, 231, 224, 0)"
+              : "rgba(6, 8, 10, 0)",
           backdropFilter: isPresented ? "blur(10px)" : "blur(0px)",
           WebkitBackdropFilter: isPresented ? "blur(10px)" : "blur(0px)",
         }}
       />
 
-      {/* Compact Neutral Obsidian-Titanium Translucent Card (Zero Upcoming Color Leakage) */}
+      {/* Compact Neutral Translucent Card (Zero Upcoming Color Leakage) */}
       <div
         className="relative z-10 w-full max-w-[404px] my-auto rounded-[28px] overflow-hidden outline-none transition-all duration-[460ms]"
         style={{
           transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)",
-          background:
-            "linear-gradient(168deg, rgba(20, 24, 29, 0.88) 0%, rgba(11, 14, 17, 0.94) 100%)",
-          border: "1px solid rgba(198, 205, 210, 0.14)",
-          boxShadow:
-            "0 34px 90px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.03) inset",
+          background: isLight
+            ? "linear-gradient(168deg, rgba(255, 254, 251, 0.92) 0%, rgba(244, 241, 235, 0.96) 100%)"
+            : "linear-gradient(168deg, rgba(20, 24, 29, 0.88) 0%, rgba(11, 14, 17, 0.94) 100%)",
+          border: isLight
+            ? "1px solid rgba(20, 23, 28, 0.12)"
+            : "1px solid rgba(198, 205, 210, 0.14)",
+          boxShadow: isLight
+            ? "0 30px 72px rgba(20, 23, 28, 0.14), 0 0 0 1px rgba(255, 255, 255, 0.85) inset"
+            : "0 34px 90px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.03) inset",
           backdropFilter: "blur(24px) saturate(118%)",
           WebkitBackdropFilter: "blur(24px) saturate(118%)",
           opacity: isPresented ? 1 : 0,
@@ -229,8 +240,9 @@ export function GuessColorOverlay({
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 h-px"
           style={{
-            background:
-              "linear-gradient(90deg, transparent 10%, rgba(240, 242, 244, 0.26) 50%, transparent 90%)",
+            background: isLight
+              ? "linear-gradient(90deg, transparent 10%, rgba(255, 255, 255, 0.95) 50%, transparent 90%)"
+              : "linear-gradient(90deg, transparent 10%, rgba(240, 242, 244, 0.26) 50%, transparent 90%)",
           }}
         />
 
@@ -238,7 +250,8 @@ export function GuessColorOverlay({
           {/* Minimal Heading */}
           <h2
             id="guess-color-heading"
-            className="text-[24px] sm:text-[26px] font-extralight tracking-[0.03em] text-[#F0F2F4]"
+            className="text-[24px] sm:text-[26px] font-extralight tracking-[0.03em]"
+            style={{ color: isLight ? "#14171C" : "#F0F2F4" }}
           >
             {config.copy.heading}
           </h2>
@@ -246,7 +259,8 @@ export function GuessColorOverlay({
           {/* Minimal Instruction */}
           <p
             id="guess-color-instruction"
-            className="mt-2 text-[13px] font-light tracking-[0.06em] text-[#8B969C]"
+            className="mt-2 text-[13px] font-light tracking-[0.06em]"
+            style={{ color: isLight ? "#5F6875" : "#8B969C" }}
           >
             {config.copy.instruction}
           </p>
@@ -296,7 +310,11 @@ export function GuessColorOverlay({
                       prev === option.optionId ? null : prev
                     )
                   }
-                  className="group relative inline-flex items-center justify-center rounded-full p-[6px] outline-none transition-all duration-300 cursor-pointer disabled:cursor-default focus-visible:ring-2 focus-visible:ring-[#E3EAF0]/75 focus-visible:ring-offset-4 focus-visible:ring-offset-[#0D1014]"
+                  className={`group relative inline-flex items-center justify-center rounded-full p-[6px] outline-none transition-all duration-300 cursor-pointer disabled:cursor-default focus-visible:ring-2 focus-visible:ring-offset-4 ${
+                    isLight
+                      ? "focus-visible:ring-[#1F2630]/75 focus-visible:ring-offset-[#F4F1EB]"
+                      : "focus-visible:ring-[#E3EAF0]/75 focus-visible:ring-offset-[#0D1014]"
+                  }`}
                   style={{
                     transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
                     transform: isConfirmedSwatch
@@ -320,12 +338,16 @@ export function GuessColorOverlay({
                     className="pointer-events-none absolute inset-0 rounded-full transition-all duration-300"
                     style={{
                       border: isSelected
-                        ? `1px solid ${hexToRgba(option.sheenHex, 0.68)}`
+                        ? isLight
+                          ? `1.5px solid ${hexToRgba(option.primaryHex, 0.85)}`
+                          : `1px solid ${hexToRgba(option.sheenHex, 0.68)}`
                         : isHovered
-                          ? "1px solid rgba(240, 242, 244, 0.22)"
+                          ? isLight
+                            ? "1px solid rgba(20, 23, 28, 0.28)"
+                            : "1px solid rgba(240, 242, 244, 0.22)"
                           : "1px solid transparent",
                       boxShadow: isSelected
-                        ? `0 0 18px ${hexToRgba(option.edgeHex, isConfirmedSwatch ? 0.34 : 0.2)}`
+                        ? `0 0 18px ${hexToRgba(option.edgeHex, isConfirmedSwatch ? 0.34 : 0.22)}`
                         : "none",
                       transform: isSelected ? "scale(1)" : "scale(0.94)",
                       opacity: isSelected ? 1 : isHovered ? 0.75 : 0,
@@ -347,9 +369,10 @@ export function GuessColorOverlay({
           {/* Whisper-quiet single-line preview label (reserved height, zero clutter around orbs) */}
           <p
             aria-live="polite"
-            className="mt-5 h-4 text-[11px] font-light uppercase tracking-[0.26em] text-[#A4B0B8] transition-opacity duration-300"
+            className="mt-5 h-4 text-[11px] font-light uppercase tracking-[0.26em] transition-opacity duration-300"
             style={{
-              opacity: focusedPreviewOption ? 0.88 : 0,
+              color: isLight ? "#4E5763" : "#A4B0B8",
+              opacity: focusedPreviewOption ? 0.92 : 0,
             }}
           >
             {focusedPreviewOption ? focusedPreviewOption.shortLabel : "\u00A0"}
@@ -365,18 +388,36 @@ export function GuessColorOverlay({
               style={{
                 background: canConfirm
                   ? selectedOption
-                    ? `linear-gradient(135deg, ${hexToRgba(selectedOption.primaryHex, 0.24)} 0%, rgba(255, 255, 255, 0.08) 100%)`
-                    : "rgba(255, 255, 255, 0.08)"
-                  : "rgba(255, 255, 255, 0.03)",
+                    ? isLight
+                      ? `linear-gradient(135deg, ${hexToRgba(selectedOption.primaryHex, 0.22)} 0%, rgba(255, 255, 255, 0.85) 100%)`
+                      : `linear-gradient(135deg, ${hexToRgba(selectedOption.primaryHex, 0.24)} 0%, rgba(255, 255, 255, 0.08) 100%)`
+                    : isLight
+                      ? "rgba(255, 255, 255, 0.85)"
+                      : "rgba(255, 255, 255, 0.08)"
+                  : isLight
+                    ? "rgba(20, 23, 28, 0.05)"
+                    : "rgba(255, 255, 255, 0.03)",
                 border: `1px solid ${
                   canConfirm && selectedOption
-                    ? hexToRgba(selectedOption.sheenHex, 0.42)
-                    : "rgba(198, 205, 210, 0.14)"
+                    ? isLight
+                      ? hexToRgba(selectedOption.primaryHex, 0.52)
+                      : hexToRgba(selectedOption.sheenHex, 0.42)
+                    : isLight
+                      ? "rgba(20, 23, 28, 0.14)"
+                      : "rgba(198, 205, 210, 0.14)"
                 }`,
-                color: canConfirm ? "#F0F2F4" : "rgba(139, 150, 156, 0.56)",
+                color: canConfirm
+                  ? isLight
+                    ? "#14171C"
+                    : "#F0F2F4"
+                  : isLight
+                    ? "rgba(95, 104, 117, 0.56)"
+                    : "rgba(139, 150, 156, 0.56)",
                 boxShadow:
                   canConfirm && selectedOption
-                    ? `0 10px 28px rgba(0, 0, 0, 0.42), 0 0 20px ${hexToRgba(selectedOption.edgeHex, 0.16)}`
+                    ? isLight
+                      ? `0 10px 24px rgba(20, 23, 28, 0.10), 0 0 18px ${hexToRgba(selectedOption.edgeHex, 0.14)}`
+                      : `0 10px 28px rgba(0, 0, 0, 0.42), 0 0 20px ${hexToRgba(selectedOption.edgeHex, 0.16)}`
                     : "none",
               }}
             >
@@ -388,7 +429,11 @@ export function GuessColorOverlay({
               type="button"
               disabled={isConfirming}
               onClick={handleSkip}
-              className="mt-2 inline-flex items-center justify-center min-h-[44px] px-5 text-[12px] font-light tracking-[0.06em] text-[#8B969C]/78 hover:text-[#D4DCE2] transition-colors duration-300 cursor-pointer disabled:opacity-40"
+              className={`mt-2 inline-flex items-center justify-center min-h-[44px] px-5 text-[12px] font-light tracking-[0.06em] transition-colors duration-300 cursor-pointer disabled:opacity-40 ${
+                isLight
+                  ? "text-[#5F6875]/82 hover:text-[#14171C]"
+                  : "text-[#8B969C]/78 hover:text-[#D4DCE2]"
+              }`}
             >
               {config.copy.skipLabel}
             </button>

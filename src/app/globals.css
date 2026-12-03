@@ -14,7 +14,7 @@
     overscroll-behavior: none;
     background-color: var(--surface-void);
     color: var(--text-primary);
-    color-scheme: dark;
+    color-scheme: dark light;
     -webkit-text-size-adjust: 100%;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -29,11 +29,12 @@
     font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
     overflow: hidden;
     overscroll-behavior: none;
+    transition: background-color 520ms cubic-bezier(0.22, 1, 0.36, 1), color 420ms ease;
   }
 
   ::selection {
     background: rgba(198, 205, 210, 0.22);
-    color: var(--primitive-soft-white);
+    color: var(--text-primary);
   }
 
   :focus-visible {
@@ -42,7 +43,7 @@
   }
 }
 
-/* Subtle dark studio vignette matching the reference atmosphere */
+/* Subtle studio gallery vignette (dark obsidian -> warm alabaster in light mode) */
 .scene-backdrop {
   background-color: var(--surface-void);
   background-image: radial-gradient(
@@ -51,6 +52,17 @@
     rgba(20, 24, 28, 0.45) 48%,
     rgba(8, 10, 12, 1) 86%
   );
+  transition: background-color 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme="light"] .scene-backdrop {
+  background-color: #F3F1EC;
+  background-image: radial-gradient(
+    ellipse 64% 58% at 50% 48%,
+    rgba(255, 254, 251, 0.96) 0%,
+    rgba(243, 240, 234, 0.88) 46%,
+    rgba(227, 222, 214, 1) 88%
+  );
 }
 
 /* Crisp tabular geometric countdown typography */
@@ -58,9 +70,7 @@
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   font-variant-numeric: tabular-nums lining-nums;
   font-feature-settings: "tnum" 1, "cv01" 1;
-  text-shadow:
-    0 4px 28px rgba(8, 10, 12, 0.72),
-    0 1px 8px rgba(8, 10, 12, 0.65);
+  text-shadow: var(--countdown-text-shadow);
 }
 
 @keyframes digit-glide-in {
@@ -117,6 +127,29 @@
     linear-gradient(to bottom, rgba(132, 192, 255, 0.085) 1px, transparent 1px),
     linear-gradient(to right, rgba(114, 176, 255, 0.042) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(114, 176, 255, 0.042) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    80px 80px,
+    80px 80px,
+    16px 16px,
+    16px 16px;
+  background-position:
+    center center,
+    -1px -1px,
+    -1px -1px,
+    -1px -1px,
+    -1px -1px;
+}
+
+/* Daylight Architectural Whiteprint Drafting Surface (Light Mode) */
+.blueprint-surface-light {
+  background-color: #EEF3F9;
+  background-image:
+    radial-gradient(ellipse 64% 56% at 48% 38%, rgba(255, 255, 255, 0.86) 0%, rgba(235, 242, 250, 0.56) 48%, rgba(218, 229, 242, 0.88) 88%),
+    linear-gradient(to right, rgba(22, 68, 134, 0.085) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(22, 68, 134, 0.085) 1px, transparent 1px),
+    linear-gradient(to right, rgba(22, 68, 134, 0.038) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(22, 68, 134, 0.038) 1px, transparent 1px);
   background-size:
     100% 100%,
     80px 80px,
@@ -319,6 +352,30 @@
 
 .bp-spec-sheen {
   animation: blueprint-spec-sheen 8.2s cubic-bezier(0.4, 0, 0.2, 1) 1.4s infinite;
+}
+
+@keyframes blueprint-pillar-cadence-light {
+  0%,
+  14%,
+  46%,
+  100% {
+    color: rgba(54, 92, 146, 0.72);
+    text-shadow: none;
+  }
+  28% {
+    color: rgba(13, 43, 84, 1);
+    text-shadow: 0 0 8px rgba(42, 103, 189, 0.22);
+  }
+}
+
+.bp-pillar-light-1 {
+  animation: blueprint-pillar-cadence-light 7.2s ease-in-out 0s infinite;
+}
+.bp-pillar-light-2 {
+  animation: blueprint-pillar-cadence-light 7.2s ease-in-out 2.4s infinite;
+}
+.bp-pillar-light-3 {
+  animation: blueprint-pillar-cadence-light 7.2s ease-in-out 4.8s infinite;
 }
 
 .bp-paused,

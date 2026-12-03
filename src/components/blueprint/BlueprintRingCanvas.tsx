@@ -20,6 +20,7 @@ export interface BlueprintRingCanvasProps {
   focusedRing: BlueprintFocusedRing;
   /** Runs the WebGL animation loop only while the Concept sheet is open. */
   isActive?: boolean;
+  theme?: "dark" | "light";
   /**
    * Direct zero-re-render callback streaming live projected SVG viewBox (600×492)
    * anchor coordinates on the moving Outer Ring (ZED) and Inner Ring (NHIC).
@@ -65,6 +66,7 @@ const BLUEPRINT_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
   uniform float uPassSign;
   uniform float uEmphasis;
+  uniform float uLightMode;
   uniform vec2 uGridCount;
 
   varying vec2 vUv;
@@ -106,40 +108,74 @@ const BLUEPRINT_FRAGMENT_SHADER = /* glsl */ `
     float diagCoord = vWorldPos.x * 0.62 + vWorldPos.y * 0.52;
     float sweepGlow = exp(-pow((diagCoord - sweepCenter) / 0.52, 2.0)) * 0.28;
 
+    float isFront = step(0.0, uPassSign);
+
+    // Dark Mode Blueprint Palette (luminous ice-blue on deep navy)
     vec3 deepBlueprint = vec3(0.08, 0.24, 0.52);
     vec3 wireBlue = vec3(0.42, 0.73, 1.0);
     vec3 iceWhite = vec3(0.88, 0.96, 1.0);
 
-    float isFront = step(0.0, uPassSign);
-
-    vec3 backCol =
+    vec3 darkBackCol =
       deepBlueprint * 0.42 +
       wireBlue * (wireLine * 0.26 + majorLine * 0.14 + fresnelSoft * 0.25);
 
-    vec3 frontCol =
+    vec3 darkFrontCol =
       deepBlueprint * (0.28 + 0.22 * ndotv) +
       wireBlue * (wireLine * 0.46 + majorLine * 0.22 + fresnelSoft * 0.62) +
       iceWhite * (fresnelCrisp * 0.96 + studioCrest * 0.78 + sweepGlow * (0.45 + 0.55 * fresnelSoft));
 
-    vec3 finalCol = mix(backCol, frontCol, isFront) * uEmphasis;
+    vec3 darkCol = mix(darkBackCol, darkFrontCol, isFront) * uEmphasis;
+    float darkAlpha = clamp(
+      mix(
+        (0.14 + wireLine * 0.16 + fresnelSoft * 0.18) * uEmphasis,
+        (0.18 + wireLine * 0.34 + majorLine * 0.14 + fresnelSoft * 0.62 + fresnelCrisp * 0.35 + studioCrest * 0.36) * uEmphasis,
+        isFront
+      ),
+      0.0,
+      0.95
+    );
 
-    float backAlpha = (0.14 + wireLine * 0.16 + fresnelSoft * 0.18) * uEmphasis;
-    float frontAlpha =
-      (0.18 + wireLine * 0.34 + majorLine * 0.14 + fresnelSoft * 0.62 + fresnelCrisp * 0.35 + studioCrest * 0.36) *
-      uEmphasis;
+    // Light Mode Architectural Whiteprint Palette (crisp Prussian-cobalt ink on porcelain drafting paper)
+    vec3 paperTint = vec3(0.76, 0.85, 0.96);
+    vec3 cobaltInk = vec3(0.09, 0.27, 0.56);
+    vec3 deepPrussian = vec3(0.04, 0.14, 0.34);
 
-    float alpha = clamp(mix(backAlpha, frontAlpha, isFront), 0.0, 0.95);
-    gl_FragColor = vec4(finalCol, alpha);
+    vec3 lightBackCol = mix(paperTint, cobaltInk, clamp(wireLine * 0.45 + majorLine * 0.25 + fresnelSoft * 0.38, 0.0, 1.0));
+    vec3 lightFrontCol = mix(
+      mix(paperTint, cobaltInk, clamp(0.16 + wireLine * 0.56 + majorLine * 0.28 + fresnelSoft * 0.55, 0.0, 1.0)),
+      deepPrussian,
+      clamp(fresnelCrisp * 0.78, 0.0, 0.85)
+    );
+    lightFrontCol = mix(lightFrontCol, vec3(0.97, 0.99, 1.0), clamp(studioCrest * 0.48 + sweepGlow * 0.42, 0.0, 0.52));
+
+    float emphasisScale = clamp(uEmphasis, 0.45, 1.35);
+    vec3 lightCol = mix(lightBackCol, lightFrontCol, isFront);
+    float lightAlpha = clamp(
+      mix(
+        (0.12 + wireLine * 0.18 + fresnelSoft * 0.22) * emphasisScale,
+        (0.22 + wireLine * 0.44 + majorLine * 0.22 + fresnelSoft * 0.65 + fresnelCrisp * 0.34) * emphasisScale,
+        isFront
+      ),
+      0.0,
+      0.94
+    );
+
+    gl_FragColor = vec4(
+      mix(darkCol, lightCol, uLightMode),
+      mix(darkAlpha, lightAlpha, uLightMode)
+    );
   }
 `;
 
 export function BlueprintRingCanvas({
   focusedRing,
   isActive = true,
+  theme = "dark",
   onAnchorsFrame,
 }: BlueprintRingCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const focusedRef = useRef<BlueprintFocusedRing>(focusedRing);
+  const themeRef = useRef<"dark" | "light">(theme);
   const isActiveRef = useRef<boolean>(isActive);
   const setLoopActiveRef = useRef<((active: boolean) => void) | null>(null);
   const anchorsCallbackRef = useRef(onAnchorsFrame);
@@ -148,6 +184,10 @@ export function BlueprintRingCanvas({
   useEffect(() => {
     focusedRef.current = focusedRing;
   }, [focusedRing]);
+
+  useEffect(() => {
+    themeRef.current = theme;
+  }, [theme]);
 
   useEffect(() => {
     isActiveRef.current = isActive;
@@ -216,11 +256,13 @@ export function BlueprintRingCanvas({
     const outerShared = {
       uTime: { value: 0 },
       uEmphasis: { value: 1.0 },
+      uLightMode: { value: themeRef.current === "light" ? 1.0 : 0.0 },
       uGridCount: { value: new THREE.Vector2(72, 14) },
     };
     const innerShared = {
       uTime: { value: 0 },
       uEmphasis: { value: 1.0 },
+      uLightMode: { value: themeRef.current === "light" ? 1.0 : 0.0 },
       uGridCount: { value: new THREE.Vector2(56, 12) },
     };
 
@@ -409,6 +451,7 @@ export function BlueprintRingCanvas({
     let lastNow = performance.now();
     let smoothOuterEmph = 1.0;
     let smoothInnerEmph = 1.0;
+    let smoothLightMode = themeRef.current === "light" ? 1.0 : 0.0;
 
     const renderFrame = (now: number) => {
       if (!isVisible) {
@@ -426,6 +469,11 @@ export function BlueprintRingCanvas({
 
       outerShared.uTime.value = elapsed;
       innerShared.uTime.value = elapsed;
+
+      const targetLight = themeRef.current === "light" ? 1.0 : 0.0;
+      smoothLightMode += (targetLight - smoothLightMode) * (1 - Math.exp(-7.0 * dt));
+      outerShared.uLightMode.value = smoothLightMode;
+      innerShared.uLightMode.value = smoothLightMode;
 
       // ZED = Outer Ring (Ø 240 mm, t = 8 mm) | NHIC = Inner Ring (Ø 180 mm, t = 5 mm)
       const focus = focusedRef.current;
@@ -531,6 +579,7 @@ export function BlueprintRingCanvas({
   }, []);
 
   if (webglFallback) {
+    const isLight = theme === "light";
     const projected = projectSculptureOrthographic("front", 210, 170, 1.05, 72);
     return (
       <div className="w-full h-full flex items-center justify-center">
@@ -541,7 +590,7 @@ export function BlueprintRingCanvas({
         >
           <defs>
             <filter id="bpFallbackGlow" x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur stdDeviation="3.2" result="blur" />
+              <feGaussianBlur stdDeviation={isLight ? "1.2" : "3.2"} result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
                 <feMergeNode in="SourceGraphic" />
@@ -563,27 +612,43 @@ export function BlueprintRingCanvas({
                     y1={seg.y1}
                     x2={seg.x2}
                     y2={seg.y2}
-                    stroke="#051635"
+                    stroke={isLight ? "#EEF3F9" : "#051635"}
                     strokeWidth={seg.apparentWidth * 0.85}
                     strokeLinecap="round"
-                    strokeOpacity="0.65"
+                    strokeOpacity={isLight ? "0.86" : "0.65"}
                   />
                   <line
                     x1={seg.x1}
                     y1={seg.y1}
                     x2={seg.x2}
                     y2={seg.y2}
-                    stroke={isInner ? "#88C8FF" : "#6FB6FF"}
+                    stroke={
+                      isLight
+                        ? isInner
+                          ? "#356EC2"
+                          : "#2458A8"
+                        : isInner
+                          ? "#88C8FF"
+                          : "#6FB6FF"
+                    }
                     strokeWidth={seg.apparentWidth}
                     strokeLinecap="round"
-                    strokeOpacity="0.28"
+                    strokeOpacity={isLight ? "0.18" : "0.28"}
                   />
                   <line
                     x1={seg.x1 + seg.nx * hw}
                     y1={seg.y1 + seg.ny * hw}
                     x2={seg.x2 + seg.nx * hw}
                     y2={seg.y2 + seg.ny * hw}
-                    stroke={isInner ? "#F0F8FF" : "#DFF0FF"}
+                    stroke={
+                      isLight
+                        ? isInner
+                          ? "#103266"
+                          : "#18468B"
+                        : isInner
+                          ? "#F0F8FF"
+                          : "#DFF0FF"
+                    }
                     strokeWidth="1.25"
                     strokeLinecap="round"
                   />
@@ -592,7 +657,7 @@ export function BlueprintRingCanvas({
                     y1={seg.y1 - seg.ny * hw}
                     x2={seg.x2 - seg.nx * hw}
                     y2={seg.y2 - seg.ny * hw}
-                    stroke="#8DC6FF"
+                    stroke={isLight ? "#3B70BA" : "#8DC6FF"}
                     strokeWidth="0.9"
                     strokeLinecap="round"
                   />

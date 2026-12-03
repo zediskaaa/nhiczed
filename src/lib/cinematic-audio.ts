@@ -165,9 +165,11 @@ class CinematicSoundEngine {
   private wetSendBus: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private reverbBuffer: AudioBuffer | null = null;
+  private silentUnlockBuffer: AudioBuffer | null = null;
   private activeSessionGain: GainNode | null = null;
   private activeNodes: AudioNode[] = [];
   private muted = false;
+  private hasWarmedIOSHardware = false;
 
   constructor() {
     if (typeof window !== "undefined") {
@@ -206,7 +208,10 @@ class CinematicSoundEngine {
 
   /**
    * Initializes & resumes the Web Audio mastering graph inside a direct user gesture.
-   * Pre-generates stereo impulse response and filtered noise buffers once to avoid playback latency.
+   * iOS / iPadOS WebKit hardening:
+   * - Resumes both "suspended" AND iOS-specific "interrupted" AudioContext states.
+   * - Synchronously plays a 1-sample silent buffer inside the touch/pointer gesture
+   *   to wake Apple's AVAudioSession hardware thread immediately on the first tap.
    */
   public unlock(): boolean {
     if (typeof window === "undefined") return false;
@@ -221,13 +226,68 @@ class CinematicSoundEngine {
         this.ctx = new AudioCtor();
         this.buildMasteringGraph(this.ctx);
       }
-      if (this.ctx.state === "suspended") {
-        void this.ctx.resume();
+
+      if (this.ctx.state !== "running") {
+        void this.ctx.resume().catch(() => {
+          // Ignore if invoked outside a user gesture
+        });
       }
+
+      // iOS Safari / Brave iOS hardware wake-up: play a 1-sample silent buffer synchronously
+      if (!this.hasWarmedIOSHardware || this.ctx.state !== "running") {
+        try {
+          if (!this.silentUnlockBuffer) {
+            this.silentUnlockBuffer = this.ctx.createBuffer(1, 1, 22050);
+          }
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.silentUnlockBuffer;
+          src.connect(this.ctx.destination);
+          src.start(0);
+          this.hasWarmedIOSHardware = true;
+        } catch {
+          // Ignore silent warm-up errors on locked contexts
+        }
+      }
+
       return true;
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Safe stereo panner helper: uses native StereoPannerNode when supported, or
+   * gracefully falls back to a passthrough GainNode on older iOS WebKit builds.
+   */
+  private createSafePanner(
+    ctx: AudioContext,
+    initialPan = 0
+  ): {
+    node: AudioNode;
+    setPan: (val: number, time?: number) => void;
+    rampPan: (val: number, time: number) => void;
+  } {
+    if (typeof ctx.createStereoPanner === "function") {
+      const p = this.track(ctx.createStereoPanner());
+      p.pan.value = initialPan;
+      return {
+        node: p,
+        setPan: (val, time) => {
+          if (time !== undefined) p.pan.setValueAtTime(val, time);
+          else p.pan.value = val;
+        },
+        rampPan: (val, time) => {
+          p.pan.linearRampToValueAtTime(val, time);
+        },
+      };
+    }
+    const passthrough = this.track(ctx.createGain());
+    passthrough.gain.value = 1;
+    return {
+      node: passthrough,
+      setPan: () => {},
+      rampPan: () => {},
+    };
   }
 
   private buildMasteringGraph(ctx: AudioContext): void {
@@ -509,13 +569,12 @@ class CinematicSoundEngine {
       g.gain.exponentialRampToValueAtTime(0.135, impactTime - 0.03);
       g.gain.exponentialRampToValueAtTime(0.0001, impactTime + 0.06);
 
-      const pan = this.track(ctx.createStereoPanner());
-      pan.pan.value = riserPans[i];
+      const pan = this.createSafePanner(ctx, riserPans[i]);
 
       osc.connect(lpf);
       lpf.connect(g);
-      g.connect(pan);
-      pan.connect(sessionGain);
+      g.connect(pan.node);
+      pan.node.connect(sessionGain);
 
       osc.start(forwardStart);
       osc.stop(impactTime + 0.1);
@@ -650,9 +709,9 @@ class CinematicSoundEngine {
     rippleBp.frequency.setValueAtTime(2200, rippleTime + 0.015);
     rippleBp.frequency.exponentialRampToValueAtTime(260, resolveTime);
 
-    const ripplePan = this.track(ctx.createStereoPanner());
-    ripplePan.pan.setValueAtTime(0.42, rippleTime);
-    ripplePan.pan.linearRampToValueAtTime(-0.42, resolveTime);
+    const ripplePan = this.createSafePanner(ctx, 0.42);
+    ripplePan.setPan(0.42, rippleTime);
+    ripplePan.rampPan(-0.42, resolveTime);
 
     const rippleGain = this.track(ctx.createGain());
     rippleGain.gain.setValueAtTime(0.0001, rippleTime);
@@ -661,8 +720,8 @@ class CinematicSoundEngine {
     rippleGain.gain.exponentialRampToValueAtTime(0.0001, resolveTime + 0.22);
 
     rippleNoise.connect(rippleBp);
-    rippleBp.connect(ripplePan);
-    ripplePan.connect(rippleGain);
+    rippleBp.connect(ripplePan.node);
+    ripplePan.node.connect(rippleGain);
     rippleGain.connect(sessionGain);
     rippleNoise.start(rippleTime);
     rippleNoise.stop(resolveTime + 0.28);
@@ -689,9 +748,9 @@ class CinematicSoundEngine {
       rippleTime + 0.25
     );
 
-    const texPan = this.track(ctx.createStereoPanner());
-    texPan.pan.setValueAtTime(-0.48, impactTime);
-    texPan.pan.linearRampToValueAtTime(0.48, rippleTime);
+    const texPan = this.createSafePanner(ctx, -0.48);
+    texPan.setPan(-0.48, impactTime);
+    texPan.rampPan(0.48, rippleTime);
 
     const texGain = this.track(ctx.createGain());
     texGain.gain.setValueAtTime(0.0001, impactTime);
@@ -700,8 +759,8 @@ class CinematicSoundEngine {
     texGain.gain.exponentialRampToValueAtTime(0.0001, rippleTime + 0.35);
 
     texNoise.connect(texFilter);
-    texFilter.connect(texPan);
-    texPan.connect(texGain);
+    texFilter.connect(texPan.node);
+    texPan.node.connect(texGain);
     texGain.connect(sessionGain);
     texNoise.start(impactTime);
     texNoise.stop(rippleTime + 0.4);
@@ -743,12 +802,11 @@ class CinematicSoundEngine {
       g.gain.linearRampToValueAtTime(peakAmp, resolveTime + 0.16);
       g.gain.exponentialRampToValueAtTime(0.0001, endTime + 1.45);
 
-      const p = this.track(ctx.createStereoPanner());
-      p.pan.value = resPans[i] ?? 0;
+      const p = this.createSafePanner(ctx, resPans[i] ?? 0);
 
       osc.connect(g);
-      g.connect(p);
-      p.connect(sessionGain);
+      g.connect(p.node);
+      p.node.connect(sessionGain);
       osc.start(resolveTime);
       osc.stop(endTime + 1.55);
     }
@@ -764,7 +822,9 @@ class CinematicSoundEngine {
         return;
       }
     }
-    if (this.ctx.state !== "running") return;
+    if (this.ctx.state !== "running") {
+      void this.ctx.resume().catch(() => {});
+    }
 
     const ctx = this.ctx;
     const profile = resolveSoundProfileForEdition(edition);
@@ -930,7 +990,9 @@ class CinematicSoundEngine {
         return;
       }
     }
-    if (this.ctx.state !== "running") return;
+    if (this.ctx.state !== "running") {
+      void this.ctx.resume().catch(() => {});
+    }
 
     const ctx = this.ctx;
     const profile = resolveSoundProfileForEdition(edition);
@@ -1105,6 +1167,49 @@ class CinematicSoundEngine {
       osc.start(t + item.delay);
       osc.stop(t + item.delay + item.dur + 0.06);
     }
+  }
+  /**
+   * Whisper-subtle tactile harmonic cue when switching between Dark and Light mode.
+   */
+  public playThemeToggleChime(nextTheme: "dark" | "light"): void {
+    if (this.muted) return;
+    if (!this.ctx || !this.dryBus || !this.wetSendBus) {
+      if (!this.unlock() || !this.ctx || !this.dryBus || !this.wetSendBus) {
+        return;
+      }
+    }
+    if (this.ctx.state !== "running") {
+      void this.ctx.resume().catch(() => {});
+    }
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime + 0.006;
+    const voice = ctx.createGain();
+    voice.gain.setValueAtTime(1, t);
+    voice.connect(this.dryBus);
+
+    const wet = ctx.createGain();
+    wet.gain.setValueAtTime(0.28, t);
+    voice.connect(wet);
+    wet.connect(this.wetSendBus);
+
+    const startHz = nextTheme === "light" ? 440 : 523.25;
+    const endHz = nextTheme === "light" ? 587.33 : 392.0;
+
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(startHz, t);
+    osc.frequency.exponentialRampToValueAtTime(endHz, t + 0.14);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.032, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+
+    osc.connect(g);
+    g.connect(voice);
+    osc.start(t);
+    osc.stop(t + 0.28);
   }
 }
 

@@ -1,9 +1,10 @@
 /* ==========================================================================
    Nhic & Zed — Minimalist Sculptural 3D Design Tokens
-   Restrained Monochromatic Titanium & Silver Palette
+   Dual Theme: Obsidian Titanium Gallery (Dark) & Warm Alabaster Gallery (Light)
    ========================================================================== */
 
-:root {
+:root,
+[data-theme="dark"] {
   /* Layer 1: Primitive Palette */
   --primitive-near-black: #080A0C;
   --primitive-graphite: #14181C;
@@ -25,11 +26,15 @@
   --border-glass: rgba(198, 205, 210, 0.28);
   --border-glass-hover: rgba(240, 242, 244, 0.48);
 
-  /* Layer 3: Translucent Button & Interactive Tokens */
+  /* Layer 3: Translucent Button, Countdown & Interactive Tokens */
   --btn-glass-bg: rgba(20, 24, 28, 0.34);
   --btn-glass-bg-hover: rgba(48, 56, 61, 0.44);
   --btn-glass-locked-bg: rgba(20, 24, 28, 0.22);
   --btn-glass-locked-border: rgba(139, 150, 156, 0.16);
+  --btn-glass-shadow: 0 12px 36px rgba(0, 0, 0, 0.38);
+  --btn-sheen-color: rgba(240, 242, 244, 0.14);
+  --countdown-veil-bg: radial-gradient(ellipse at center, rgba(8, 10, 12, 0.72) 0%, rgba(8, 10, 12, 0) 72%);
+  --countdown-text-shadow: 0 4px 28px rgba(8, 10, 12, 0.72), 0 1px 8px rgba(8, 10, 12, 0.65);
   --focus-ring-color: var(--primitive-silver);
 
   /* Motion Curves */
@@ -37,9 +42,45 @@
   --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+[data-theme="dark"][data-mode="celebration"],
 [data-mode="celebration"] {
   --btn-glass-bg: rgba(48, 56, 61, 0.36);
   --btn-glass-bg-hover: rgba(139, 150, 156, 0.22);
   --border-glass: rgba(240, 242, 244, 0.36);
   --border-glass-hover: rgba(240, 242, 244, 0.62);
+}
+
+/* ==========================================================================
+   Light Mode — Warm Architectural Alabaster & Gallery Stone
+   WCAG AA+ contrast (> 11:1 primary ink, > 6.8:1 secondary slate)
+   ========================================================================== */
+[data-theme="light"] {
+  --surface-void: #F3F1EC;
+  --surface-elevated: rgba(255, 254, 251, 0.86);
+  --surface-scrim: rgba(243, 241, 236, 0.72);
+
+  --text-primary: #14171C;
+  --text-secondary: #3B424D;
+  --text-muted: #5F6875;
+
+  --border-subtle: rgba(20, 23, 28, 0.12);
+  --border-glass: rgba(20, 23, 28, 0.22);
+  --border-glass-hover: rgba(20, 23, 28, 0.44);
+
+  --btn-glass-bg: rgba(255, 254, 251, 0.62);
+  --btn-glass-bg-hover: rgba(255, 255, 255, 0.88);
+  --btn-glass-locked-bg: rgba(20, 23, 28, 0.05);
+  --btn-glass-locked-border: rgba(20, 23, 28, 0.14);
+  --btn-glass-shadow: 0 10px 30px rgba(20, 23, 28, 0.09);
+  --btn-sheen-color: rgba(20, 23, 28, 0.07);
+  --countdown-veil-bg: radial-gradient(ellipse at center, rgba(243, 241, 236, 0.84) 0%, rgba(243, 241, 236, 0) 74%);
+  --countdown-text-shadow: 0 2px 24px rgba(243, 241, 236, 0.92), 0 1px 6px rgba(255, 255, 255, 0.85);
+  --focus-ring-color: #1F2630;
+}
+
+[data-theme="light"][data-mode="celebration"] {
+  --btn-glass-bg: rgba(255, 254, 251, 0.72);
+  --btn-glass-bg-hover: rgba(255, 255, 255, 0.94);
+  --border-glass: rgba(20, 23, 28, 0.28);
+  --border-glass-hover: rgba(20, 23, 28, 0.54);
 }

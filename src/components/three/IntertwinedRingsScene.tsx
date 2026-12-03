@@ -57,6 +57,7 @@ export interface RingGlowCommand {
 
 export interface IntertwinedRingsSceneProps {
   mode: CountdownMode;
+  theme?: "dark" | "light";
   activeEdition: SculptureEdition;
   sequenceCommand: SculptureSequenceCommand | null;
   ringGlowCommand?: RingGlowCommand | null;
@@ -174,14 +175,16 @@ function createSoftSparkTexture(): THREE.CanvasTexture {
 }
 
 function createStudioEnvironmentMap(
-  renderer: THREE.WebGLRenderer
+  renderer: THREE.WebGLRenderer,
+  theme: "dark" | "light" = "dark"
 ): THREE.Texture {
   try {
     const pmrem = new THREE.PMREMGenerator(renderer);
     pmrem.compileEquirectangularShader();
 
     const envScene = new THREE.Scene();
-    envScene.background = new THREE.Color(0x080a0c);
+    // Daylight gallery uses warm studio stone base with dark contrast flags so metallic rings stay sculptural!
+    envScene.background = new THREE.Color(theme === "light" ? 0x646c75 : 0x080a0c);
 
     const disposables: Array<{ dispose: () => void }> = [];
 
@@ -205,12 +208,24 @@ function createStudioEnvironmentMap(
       disposables.push(geo, mat);
     };
 
-    // Multi-panel studio softbox reflections for realistic metallic gradients
-    addLightPanel(15, 5.5, 0xf0f2f4, 2.55, [-3.8, 8.8, 6.2], [0, 0, 0]);
-    addLightPanel(5.5, 13.5, 0xc6cdd2, 2.0, [9.2, 1.8, 4.6], [0, 0, 0]);
-    addLightPanel(6.5, 11.5, 0x8b969c, 1.25, [-9.6, -1.6, 3.6], [0, 0, 0]);
-    addLightPanel(16, 8, 0x30383d, 0.72, [0, -8.8, 2.2], [0, 0, 0]);
-    addLightPanel(12, 4.5, 0xdce4ea, 1.62, [0, 5.8, -8.2], [0, 0, 0]);
+    if (theme === "light") {
+      // Sunlit Museum Gallery Softbox Rig (warm alabaster ceiling + dark architectural flags for metallic depth)
+      addLightPanel(18, 7, 0xfffcf7, 2.7, [-3.4, 9.0, 5.8], [0, 0, 0]);
+      addLightPanel(6.5, 14, 0xf2eee7, 2.1, [9.2, 2.0, 4.4], [0, 0, 0]);
+      addLightPanel(7, 12, 0xd8dce2, 1.45, [-9.6, -1.2, 3.6], [0, 0, 0]);
+      addLightPanel(18, 9, 0xeae5dc, 1.15, [0, -8.8, 2.4], [0, 0, 0]);
+      // Architectural black contrast cards (essential in real jewelry photography on white backdrops!)
+      addLightPanel(6.5, 11, 0x161a20, 0.35, [-6.5, 2.2, 7.6], [0, 0, 0]);
+      addLightPanel(5.5, 10, 0x1a1f26, 0.35, [6.2, -3.5, 7.2], [0, 0, 0]);
+      addLightPanel(14, 5, 0xf7f5f0, 1.85, [0, 5.6, -8.2], [0, 0, 0]);
+    } else {
+      // Multi-panel dark obsidian studio softbox reflections for dramatic metallic gradients
+      addLightPanel(15, 5.5, 0xf0f2f4, 2.55, [-3.8, 8.8, 6.2], [0, 0, 0]);
+      addLightPanel(5.5, 13.5, 0xc6cdd2, 2.0, [9.2, 1.8, 4.6], [0, 0, 0]);
+      addLightPanel(6.5, 11.5, 0x8b969c, 1.25, [-9.6, -1.6, 3.6], [0, 0, 0]);
+      addLightPanel(16, 8, 0x30383d, 0.72, [0, -8.8, 2.2], [0, 0, 0]);
+      addLightPanel(12, 4.5, 0xdce4ea, 1.62, [0, 5.8, -8.2], [0, 0, 0]);
+    }
 
     const renderTarget = pmrem.fromScene(envScene, 0.04);
     disposables.forEach((d) => d.dispose());
@@ -218,7 +233,6 @@ function createStudioEnvironmentMap(
 
     return renderTarget.texture;
   } catch {
-    // Safe procedural equirectangular studio fallback for constrained iOS / mobile WebGL GPUs
     return createCanvasStudioEquirectTexture();
   }
 }
@@ -271,6 +285,7 @@ function wrapSignedAngle(rad: number): number {
 
 export function IntertwinedRingsScene({
   mode,
+  theme = "dark",
   activeEdition,
   sequenceCommand,
   ringGlowCommand = null,
@@ -290,6 +305,7 @@ export function IntertwinedRingsScene({
 
   const livePropsRef = useRef({
     mode,
+    theme,
     activeEdition,
     sequenceCommand,
     ringGlowCommand,
@@ -303,6 +319,7 @@ export function IntertwinedRingsScene({
   useEffect(() => {
     livePropsRef.current = {
       mode,
+      theme,
       activeEdition,
       sequenceCommand,
       ringGlowCommand,
@@ -314,6 +331,7 @@ export function IntertwinedRingsScene({
     };
   }, [
     mode,
+    theme,
     activeEdition,
     sequenceCommand,
     ringGlowCommand,
@@ -370,8 +388,11 @@ export function IntertwinedRingsScene({
     container.appendChild(canvas);
 
     const scene = new THREE.Scene();
-    const envTexture = createStudioEnvironmentMap(renderer);
-    scene.environment = envTexture;
+    const darkEnvTexture = createStudioEnvironmentMap(renderer, "dark");
+    const lightEnvTexture = createStudioEnvironmentMap(renderer, "light");
+    let appliedTheme: "dark" | "light" = livePropsRef.current.theme;
+    scene.environment =
+      appliedTheme === "light" ? lightEnvTexture : darkEnvTexture;
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
     let baseCameraZ = 7.55;
@@ -593,6 +614,7 @@ export function IntertwinedRingsScene({
 
     const onPointerDown = (e: PointerEvent) => {
       if (e.button !== 0 && e.pointerType === "mouse") return;
+      cinematicAudio.unlock();
       if (isCinematicLocked() || livePropsRef.current.isCelebratingModalOpen) {
         return;
       }
@@ -729,10 +751,14 @@ export function IntertwinedRingsScene({
 
     const updateAtmosphereDom = (hex: string, alpha: number) => {
       if (!glowLayerRef.current) return;
-      const alphaHex = Math.round(Math.min(1, Math.max(0, alpha)) * 255)
+      const isLight = livePropsRef.current.theme === "light";
+      const scaledAlpha = isLight ? alpha * 0.42 : alpha;
+      const alphaHex = Math.round(Math.min(1, Math.max(0, scaledAlpha)) * 255)
         .toString(16)
         .padStart(2, "0");
-      glowLayerRef.current.style.background = `radial-gradient(ellipse 56% 52% at 50% 50%, ${hex}${alphaHex} 0%, rgba(20, 24, 28, 0.36) 52%, rgba(8, 10, 12, 0) 84%)`;
+      glowLayerRef.current.style.background = isLight
+        ? `radial-gradient(ellipse 56% 52% at 50% 50%, ${hex}${alphaHex} 0%, rgba(243, 241, 236, 0.25) 54%, rgba(243, 241, 236, 0) 84%)`
+        : `radial-gradient(ellipse 56% 52% at 50% 50%, ${hex}${alphaHex} 0%, rgba(20, 24, 28, 0.36) 52%, rgba(8, 10, 12, 0) 84%)`;
     };
 
     updateAtmosphereDom(initialEd.atmosphere.centerGlowHex, 0);
@@ -933,6 +959,7 @@ export function IntertwinedRingsScene({
 
       const {
         mode: activeMode,
+        theme: desiredTheme,
         activeEdition: desiredEdition,
         sequenceCommand: desiredCmd,
         ringGlowCommand: desiredRingGlow,
@@ -942,6 +969,19 @@ export function IntertwinedRingsScene({
         onRevealReady: revealReadyCb,
         onSequenceComplete: completeCb,
       } = livePropsRef.current;
+
+      // Sync 3D studio environment map & ambient atmosphere cleanly on Dark/Light switch
+      if (desiredTheme !== appliedTheme) {
+        appliedTheme = desiredTheme;
+        scene.environment =
+          desiredTheme === "light" ? lightEnvTexture : darkEnvTexture;
+        if (!isEntranceActive && !isTimelineActive) {
+          updateAtmosphereDom(
+            desiredEdition.atmosphere.centerGlowHex,
+            desiredEdition.atmosphere.centerGlowAlpha
+          );
+        }
+      }
 
       // Trigger personal signature ring glow when ZED, NHIC, or & is clicked in the wordmark
       if (
@@ -1383,6 +1423,7 @@ export function IntertwinedRingsScene({
         envColorBlend
       );
 
+      const themeShadowScale = desiredTheme === "light" ? 0.52 : 1.0;
       shadowMat.opacity =
         THREE.MathUtils.lerp(
           fromEdition.atmosphere.shadowOpacity,
@@ -1390,7 +1431,8 @@ export function IntertwinedRingsScene({
           envColorBlend
         ) *
         Math.min(1, heightFactor) *
-        eShadow;
+        eShadow *
+        themeShadowScale;
 
       if (dimOverlayRef.current) {
         if (entranceFrame) {
@@ -1516,7 +1558,8 @@ export function IntertwinedRingsScene({
       brushedTexture.dispose();
       shadowTexture.dispose();
       sparkTexture.dispose();
-      envTexture.dispose();
+      darkEnvTexture.dispose();
+      lightEnvTexture.dispose();
       renderer.dispose();
 
       if (canvas.parentNode === container) {
@@ -1530,6 +1573,7 @@ export function IntertwinedRingsScene({
   if (webglFailed) {
     return (
       <SculptureCanvas2DFallback
+        theme={theme}
         activeEdition={activeEdition}
         sequenceCommand={sequenceCommand}
         ringGlowCommand={ringGlowCommand}
@@ -1560,7 +1604,9 @@ export function IntertwinedRingsScene({
       {/* Phase 1-3 Cinematic Environment Anticipation Dimming Layer */}
       <div
         ref={dimOverlayRef}
-        className="pointer-events-none absolute inset-0 bg-[#040507] opacity-0 transition-opacity duration-300"
+        className={`pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 ${
+          theme === "light" ? "bg-[#DDD8CE]" : "bg-[#040507]"
+        }`}
         aria-hidden="true"
       />
       <div ref={containerRef} className="relative w-full h-full" />

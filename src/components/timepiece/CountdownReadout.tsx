@@ -70,9 +70,8 @@ export function CountdownReadout({
       <div
         className="pointer-events-none absolute -inset-x-12 -inset-y-8 rounded-full blur-2xl transition-opacity duration-500"
         style={{
-          opacity: isHidden ? 0 : 0.65,
-          background:
-            "radial-gradient(ellipse at center, rgba(8, 10, 12, 0.72) 0%, rgba(8, 10, 12, 0) 72%)",
+          opacity: isHidden ? 0 : 0.7,
+          background: "var(--countdown-veil-bg)",
         }}
         aria-hidden="true"
       />

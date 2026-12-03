@@ -7,6 +7,7 @@ import type {
   SculptureSequenceCommand,
 } from "@/components/three/IntertwinedRingsScene";
 import type { SculptureEdition } from "@/editions/types";
+import { cinematicAudio } from "@/lib/cinematic-audio";
 import {
   INNER_RING_SPEC,
   OUTER_RING_SPEC,
@@ -20,6 +21,7 @@ import {
 } from "@/lib/sculpture-physics";
 
 interface SculptureCanvas2DFallbackProps {
+  theme?: "dark" | "light";
   activeEdition: SculptureEdition;
   sequenceCommand?: SculptureSequenceCommand | null;
   ringGlowCommand?: RingGlowCommand | null;
@@ -106,6 +108,7 @@ function mixRgb(
  *   • Interactive ZED / NHIC wordmark glow highlights
  */
 export function SculptureCanvas2DFallback({
+  theme = "dark",
   activeEdition,
   sequenceCommand = null,
   ringGlowCommand = null,
@@ -119,6 +122,7 @@ export function SculptureCanvas2DFallback({
   const [cursorMode, setCursorMode] = useState<"grab" | "grabbing">("grab");
 
   const propsRef = useRef({
+    theme,
     activeEdition,
     sequenceCommand,
     ringGlowCommand,
@@ -131,6 +135,7 @@ export function SculptureCanvas2DFallback({
 
   useEffect(() => {
     propsRef.current = {
+      theme,
       activeEdition,
       sequenceCommand,
       ringGlowCommand,
@@ -141,6 +146,7 @@ export function SculptureCanvas2DFallback({
       onSequenceComplete,
     };
   }, [
+    theme,
     activeEdition,
     sequenceCommand,
     ringGlowCommand,
@@ -189,6 +195,7 @@ export function SculptureCanvas2DFallback({
 
     const onPointerDown = (e: PointerEvent) => {
       if (e.button !== 0 && e.pointerType === "mouse") return;
+      cinematicAudio.unlock();
       if (propsRef.current.isCelebratingModalOpen) return;
       activePointerId = e.pointerId;
       lastX = e.clientX;
@@ -464,6 +471,7 @@ export function SculptureCanvas2DFallback({
       ctx.globalAlpha = fadeAlpha;
 
       // Grounded soft studio contact shadow beneath the sculpture
+      const isLight = propsRef.current.theme === "light";
       const shadowY = h * 0.5 + (2.48 / camZ) * focal;
       const shadowRx = Math.min(w * 0.28, (2.35 / camZ) * focal);
       const shadowRy = Math.max(12, shadowRx * 0.14);
@@ -475,8 +483,9 @@ export function SculptureCanvas2DFallback({
         shadowY,
         shadowRx
       );
-      shadowGrad.addColorStop(0, `rgba(0,0,0,${(ed.atmosphere.shadowOpacity * 0.85).toFixed(2)})`);
-      shadowGrad.addColorStop(1, "rgba(0,0,0,0)");
+      const shadowOp = ed.atmosphere.shadowOpacity * (isLight ? 0.32 : 0.85);
+      shadowGrad.addColorStop(0, `rgba(20,23,28,${shadowOp.toFixed(2)})`);
+      shadowGrad.addColorStop(1, "rgba(20,23,28,0)");
       ctx.save();
       ctx.translate(w * 0.5, shadowY);
       ctx.scale(1, shadowRy / Math.max(1, shadowRx));
@@ -710,9 +719,13 @@ export function SculptureCanvas2DFallback({
     };
   }, []);
 
+  const isLightMode = theme === "light";
   const glowHex = activeEdition.atmosphere.centerGlowHex;
   const glowAlpha = Math.round(
-    Math.min(1, Math.max(0, activeEdition.atmosphere.centerGlowAlpha)) * 255
+    Math.min(
+      1,
+      Math.max(0, activeEdition.atmosphere.centerGlowAlpha * (isLightMode ? 0.36 : 1))
+    ) * 255
   )
     .toString(16)
     .padStart(2, "0");
@@ -727,7 +740,9 @@ export function SculptureCanvas2DFallback({
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 transition-opacity duration-1000"
         style={{
-          background: `radial-gradient(ellipse 56% 52% at 50% 50%, ${glowHex}${glowAlpha} 0%, rgba(20, 24, 28, 0.36) 52%, rgba(8, 10, 12, 0) 84%)`,
+          background: isLightMode
+            ? `radial-gradient(ellipse 56% 52% at 50% 50%, ${glowHex}${glowAlpha} 0%, rgba(243, 241, 236, 0.2) 54%, rgba(243, 241, 236, 0) 84%)`
+            : `radial-gradient(ellipse 56% 52% at 50% 50%, ${glowHex}${glowAlpha} 0%, rgba(20, 24, 28, 0.36) 52%, rgba(8, 10, 12, 0) 84%)`,
         }}
       />
       <canvas

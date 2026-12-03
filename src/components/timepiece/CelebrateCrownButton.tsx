@@ -84,16 +84,18 @@ export const CelebrateCrownButton = forwardRef<
         {
           "--mx": "50%",
           "--my": "50%",
+          boxShadow: "var(--btn-glass-shadow)",
+          WebkitBackdropFilter: "blur(12px)",
         } as React.CSSProperties
       }
-      className="group relative overflow-hidden inline-flex items-center justify-center w-[212px] sm:w-[248px] h-[50px] sm:h-[54px] rounded-full border border-[var(--border-glass)] hover:border-[var(--border-glass-hover)] bg-[var(--btn-glass-bg)] hover:bg-[var(--btn-glass-bg-hover)] backdrop-blur-md text-[15px] sm:text-[16px] font-light tracking-[0.03em] text-[var(--text-primary)] shadow-[0_12px_36px_rgba(0,0,0,0.38)] active:scale-[0.985] transition-all duration-500 cursor-pointer select-none"
+      className="group relative overflow-hidden inline-flex items-center justify-center w-[212px] sm:w-[248px] h-[50px] sm:h-[54px] rounded-full border border-[var(--border-glass)] hover:border-[var(--border-glass-hover)] bg-[var(--btn-glass-bg)] hover:bg-[var(--btn-glass-bg-hover)] backdrop-blur-md text-[15px] sm:text-[16px] font-light tracking-[0.03em] text-[var(--text-primary)] active:scale-[0.985] transition-all duration-500 cursor-pointer select-none"
     >
       <span
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500"
         style={{
           background:
-            "radial-gradient(120px circle at var(--mx) var(--my), rgba(240, 242, 244, 0.14), transparent 70%)",
+            "radial-gradient(120px circle at var(--mx) var(--my), var(--btn-sheen-color), transparent 70%)",
         }}
       />
       <span className="relative z-10">{label}</span>
