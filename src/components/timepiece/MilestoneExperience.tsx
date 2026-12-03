@@ -2,7 +2,8 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { SpeakerHigh, SpeakerSlash } from "@phosphor-icons/react";
+import { CaretDown, SpeakerHigh, SpeakerSlash } from "@phosphor-icons/react";
+import { SculptureBlueprintSection } from "@/components/blueprint/SculptureBlueprintSection";
 import { CelebrationModal } from "@/components/celebration/CelebrationModal";
 import { GuessColorOverlay } from "@/components/guess/GuessColorOverlay";
 import type {
@@ -665,8 +666,10 @@ export function MilestoneExperience() {
     <div
       data-mode={snapshot.mode}
       data-milestone={snapshot.milestone.kind}
-      className="scene-backdrop relative min-h-dvh w-full flex flex-col overflow-hidden select-none"
+      className="relative w-full min-h-dvh bg-[#080A0C]"
     >
+      {/* Interactive Full-Viewport 3D Kinetic Timepiece Hero */}
+      <section className="scene-backdrop relative min-h-dvh w-full flex flex-col overflow-hidden select-none">
       {/* Interactive Full-Viewport 3D Kinetic Sculpture (mounts post-hydration so Frame 0 opens on exact authoritative edition) */}
       {isHydrated ? (
         <IntertwinedRingsScene
@@ -826,6 +829,32 @@ export function MilestoneExperience() {
           </div>
         </div>
       </main>
+
+      {/* Whisper-Subtle Scroll Affordance to the Blueprint Concept Sheet (hidden during cinematics) */}
+      <div
+        aria-hidden={isCinematicHudHidden}
+        className={`${
+          isCinematicHudHidden ? "pointer-events-none" : "pointer-events-auto"
+        } relative z-10 pb-5 flex justify-center transition-all duration-500`}
+        style={{
+          opacity: isCinematicHudHidden ? 0 : 1,
+          visibility: isHudVisibilityRemoved ? "hidden" : "visible",
+        }}
+      >
+        <a
+          href="#concept-blueprint"
+          tabIndex={isCinematicHudHidden ? -1 : 0}
+          aria-label="Scroll to Sculpture Blueprint Concept"
+          className="inline-flex flex-col items-center gap-1 min-h-[44px] px-4 justify-center text-[9.5px] font-light uppercase tracking-[0.28em] text-[var(--text-muted)]/55 hover:text-[var(--text-primary)]/90 transition-colors duration-300"
+        >
+          <span>Concept</span>
+          <CaretDown size={12} weight="light" aria-hidden="true" />
+        </a>
+      </div>
+      </section>
+
+      {/* Functional Blueprint-Inspired Concept Section — "The Intertwined Rings" */}
+      <SculptureBlueprintSection />
 
       {/* Luxury Guess the Color Experience (First reveal only, conceals upcoming edition) */}
       <GuessColorOverlay

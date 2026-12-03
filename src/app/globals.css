@@ -12,6 +12,7 @@
     background-color: var(--surface-void);
     color: var(--text-primary);
     color-scheme: dark;
+    scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -103,10 +104,66 @@
   animation: glyph-metallic-sheen 1350ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+/* Architectural Blueprint Concept Surface & Dual-Scale Technical Drafting Grid */
+.blueprint-surface {
+  background-color: #051126;
+  background-image:
+    radial-gradient(ellipse 62% 54% at 48% 36%, rgba(36, 98, 198, 0.26) 0%, rgba(12, 38, 86, 0.16) 44%, rgba(4, 14, 34, 0.84) 84%),
+    linear-gradient(to right, rgba(132, 192, 255, 0.085) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(132, 192, 255, 0.085) 1px, transparent 1px),
+    linear-gradient(to right, rgba(114, 176, 255, 0.042) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(114, 176, 255, 0.042) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    80px 80px,
+    80px 80px,
+    16px 16px,
+    16px 16px;
+  background-position:
+    center center,
+    -1px -1px,
+    -1px -1px,
+    -1px -1px,
+    -1px -1px;
+}
+
+@keyframes blueprint-orbit-drift {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes blueprint-glow-breathe {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.animate-blueprint-orbit {
+  animation: blueprint-orbit-drift 42s linear infinite;
+  transform-origin: center;
+}
+
+.animate-blueprint-breathe {
+  animation: blueprint-glow-breathe 5.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   .animate-digit-tick,
   .animate-scene-entrance,
-  .animate-glyph-sheen {
+  .animate-glyph-sheen,
+  .animate-blueprint-orbit,
+  .animate-blueprint-breathe {
     animation: none !important;
   }
 }
