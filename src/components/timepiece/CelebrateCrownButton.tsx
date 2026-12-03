@@ -4,6 +4,7 @@ import { forwardRef, useCallback, useRef } from "react";
 
 interface CelebrateCrownButtonProps {
   isUnlocked: boolean;
+  isSequenceBusy?: boolean;
   hasPlayedThisSession: boolean;
   onActivate: () => void;
 }
@@ -12,7 +13,7 @@ export const CelebrateCrownButton = forwardRef<
   HTMLButtonElement,
   CelebrateCrownButtonProps
 >(function CelebrateCrownButton(
-  { isUnlocked, hasPlayedThisSession, onActivate },
+  { isUnlocked, isSequenceBusy = false, hasPlayedThisSession, onActivate },
   forwardedRef
 ) {
   const localRef = useRef<HTMLButtonElement | null>(null);
@@ -32,32 +33,37 @@ export const CelebrateCrownButton = forwardRef<
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLButtonElement>) => {
       const el = localRef.current;
-      if (!el || !isUnlocked) return;
+      if (!el || !isUnlocked || isSequenceBusy) return;
       const rect = el.getBoundingClientRect();
       const x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100;
       const y = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100;
       el.style.setProperty("--mx", `${x.toFixed(1)}%`);
       el.style.setProperty("--my", `${y.toFixed(1)}%`);
     },
-    [isUnlocked]
+    [isUnlocked, isSequenceBusy]
   );
 
-  if (!isUnlocked) {
+  const isDisabled = !isUnlocked || isSequenceBusy;
+  const label = hasPlayedThisSession ? "Celebrate Again" : "Celebrate";
+
+  if (isDisabled) {
     return (
       <button
         ref={setRefs}
         type="button"
         disabled
         aria-disabled="true"
-        aria-label="Celebrate (locked until milestone date)"
+        aria-label={
+          isSequenceBusy
+            ? `${label} (sequence in progress)`
+            : "Celebrate (locked until milestone date)"
+        }
         className="relative inline-flex items-center justify-center w-[212px] sm:w-[248px] h-[50px] sm:h-[54px] rounded-full border border-[var(--btn-glass-locked-border)] bg-[var(--btn-glass-locked-bg)] backdrop-blur-md text-[15px] sm:text-[16px] font-light tracking-[0.03em] text-[var(--text-muted)]/55 transition-all duration-700 cursor-not-allowed select-none"
       >
-        Celebrate
+        {label}
       </button>
     );
   }
-
-  const label = hasPlayedThisSession ? "Celebrate Again" : "Celebrate";
 
   return (
     <button
@@ -73,7 +79,6 @@ export const CelebrateCrownButton = forwardRef<
       }
       className="group relative overflow-hidden inline-flex items-center justify-center w-[212px] sm:w-[248px] h-[50px] sm:h-[54px] rounded-full border border-[var(--border-glass)] hover:border-[var(--border-glass-hover)] bg-[var(--btn-glass-bg)] hover:bg-[var(--btn-glass-bg-hover)] backdrop-blur-md text-[15px] sm:text-[16px] font-light tracking-[0.03em] text-[var(--text-primary)] shadow-[0_12px_36px_rgba(0,0,0,0.38)] active:scale-[0.985] transition-all duration-500 cursor-pointer select-none"
     >
-      {/* Restrained cursor-responsive specular reflection */}
       <span
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500"

@@ -2,38 +2,54 @@ import type { EvolutionStyleId } from "@/editions/types";
 
 export type EvolutionPhaseName =
   | "idle"
+  | "rewind"
+  | "anticipation"
   | "awakening" // Phase 1
-  | "activation" // Phase 2
-  | "physical-evolution" // Phase 3
-  | "completion" // Phase 4
-  | "final-reveal"; // Phase 5
+  | "energy-accumulation" // Phase 2
+  | "material-breakdown" // Phase 3
+  | "evolution-reconstruction" // Phase 4
+  | "transformation-impact" // Phase 5
+  | "final-reveal"; // Phase 6
 
 export interface EvolutionFrameKinematics {
   phase: EvolutionPhaseName;
-  /** Overall normalized progress [0..1]. */
   overallProgress: number;
-  /** Phase 1 subsurface awakening intensity [0..1]. */
+  /** Phase 1 surrounding studio dim factor [0 = normal, 1 = deepest anticipation dim]. */
+  environmentDim: number;
+  /** Phase 1 subsurface awakening shimmer [0..1]. */
   awakeningEnergy: number;
-  /** Phase 2-4 shader propagation progress [0..1]. */
+  /** Phase 2 localized curved seam energy buildup [0..1]. */
+  accumulationEnergy: number;
+  /** Phase 3 breakdown/fracture/dissolution intensity [0..1]. */
+  breakdownIntensity: number;
+  /** Phase 3-4 material wave propagation progress [0 = previous edition, 1 = new edition]. */
   shaderWaveProgress: number;
-  /** Phase 3 vertex displacement & physical morph intensity [0..1]. */
+  /** Phase 3-4 vertex surface morphing amplitude [0..1]. */
   morphIntensity: number;
-  /** Phase 5 final highlight sweep coordinate [-0.6 .. 1.6]. */
+  /** Orbital metallic ember / shard particle visibility & energy [0..1]. */
+  particleActivity: number;
+  /** Phase 5 impact light burst & material flash [0..1]. */
+  impactPulse: number;
+  /** Phase 5 expanding 3D shockwave ring progress [0..1] (-1 when inactive). */
+  shockwaveProgress: number;
+  /** Controlled cinematic camera shake intensity [0..1] (strictly isolated to camera layer). */
+  cameraShakeIntensity: number;
+  /** Phase 6 final craftsmanship specular highlight sweep [-1..1.6]. */
   revealSweep: number;
-  /** Physical separation offset along Z for Ring A & Ring B (world units). */
+  /** Collision-safe Z-separation between Ring A and Ring B during physical evolution. */
   ringSeparationZ: number;
-  /** Radial expansion scale multiplier [1.0 .. 1.14]. */
+  /** Sculpture scale breathing multiplier. */
   sculptureScaleMultiplier: number;
-  /** Extra sculptural rotation offsets (radians) during transformation. */
+  /** Coordinated cinematic group yaw & pitch offsets (radians). */
   extraGroupYaw: number;
   extraGroupPitch: number;
-  extraRingATilt: number;
-  extraRingBTilt: number;
-  /** Camera dolly Z offset (negative pulls closer for dramatic reveal, positive pulls back during expansion). */
+  /** Collision-safe counter-tilt delta for Ring A & Ring B. */
+  ringTiltDelta: number;
+  /** Camera dolly Z offset. */
   cameraDollyOffsetZ: number;
-  /** Studio light boost multiplier during crest of transformation. */
+  /** Studio light boost multiplier. */
   lightBoost: number;
-  /** Sovereign inner 3rd ring reveal scale [0..1] for Anniversary/Crystal editions. */
+  /** Third sovereign inner ring reveal factor [0..1]. */
   innerRingReveal: number;
 }
 
@@ -41,6 +57,7 @@ export interface EvolutionStyleModule {
   id: EvolutionStyleId;
   shaderStyleIndex: number;
   label: string;
+  particleStyle: "embers" | "crystals" | "magnetic" | "dust";
   evaluateFrame: (tNorm: number) => EvolutionFrameKinematics;
 }
 
@@ -60,297 +77,448 @@ function bellCurve(start: number, peak: number, end: number, x: number): number 
   return 1 - smootherstep(peak, end, x);
 }
 
-function resolvePhaseName(t: number): EvolutionPhaseName {
+function resolveSixPhaseName(t: number): EvolutionPhaseName {
   if (t <= 0 || t >= 1) return "idle";
-  if (t < 0.17) return "awakening";
-  if (t < 0.42) return "activation";
-  if (t < 0.68) return "physical-evolution";
-  if (t < 0.87) return "completion";
+  if (t < 0.14) return "awakening";
+  if (t < 0.34) return "energy-accumulation";
+  if (t < 0.54) return "material-breakdown";
+  if (t < 0.78) return "evolution-reconstruction";
+  if (t < 0.88) return "transformation-impact";
   return "final-reveal";
 }
 
-function buildStandardFivePhaseBase(tNorm: number) {
+interface SixPhaseTuning {
+  yawSpan: number;
+  pitchPeak: number;
+  separationPeak: number;
+  tiltPeak: number;
+  scalePeak: number;
+  morphPeak: number;
+  shakePeak: number;
+  particlePeak: number;
+}
+
+function buildSixPhaseKinematics(
+  tNorm: number,
+  tuning: SixPhaseTuning
+): EvolutionFrameKinematics {
   const t = Math.min(1, Math.max(0, tNorm));
-  const phase = resolvePhaseName(t);
+  const phase = resolveSixPhaseName(t);
 
-  // Phase 1: Awakening builds from 0 -> 0.18, gently subsiding as material wave takes over
-  const awakeningEnergy = bellCurve(0.0, 0.16, 0.42, t);
+  // Phase 1: Awakening (0.00 -> 0.14)
+  const environmentDim = bellCurve(0.0, 0.24, 0.76, t) * 0.62;
+  const awakeningEnergy = bellCurve(0.0, 0.14, 0.36, t);
 
-  // Phase 2 -> Phase 4: Material wave travels organically across 0.15 -> 0.85
-  const shaderWaveProgress = smootherstep(0.14, 0.85, t);
+  // Phase 2: Energy Accumulation (0.14 -> 0.34)
+  const accumulationEnergy = bellCurve(0.12, 0.34, 0.62, t);
 
-  // Phase 3: Physical separation & geometric morph peaks around t = 0.52
-  const physicalEnvelope = bellCurve(0.24, 0.52, 0.82, t);
+  // Phase 3: Material Breakdown (0.34 -> 0.54)
+  const breakdownIntensity = bellCurve(0.28, 0.46, 0.68, t);
 
-  // Phase 5: Final craftsmanship highlight sweep & restrained camera settle (0.84 -> 0.99)
-  const revealLocal = smoothstep(0.83, 0.99, t);
-  const revealSweep = t >= 0.82 ? -0.5 + revealLocal * 2.1 : -1.0;
+  // Phase 4: Evolution & Reconstruction (0.36 -> 0.80)
+  const shaderWaveProgress = smootherstep(0.34, 0.8, t);
 
-  // Camera pulls slightly back during Phase 3 physical expansion, then glides subtly closer in Phase 5 before resting
-  const expansionPullback = physicalEnvelope * 0.48;
-  const finalDolly = bellCurve(0.82, 0.91, 1.0, t) * -0.26;
+  // Phase 5: Transformation Impact (0.78 -> 0.88)
+  const impactPulse = bellCurve(0.76, 0.805, 0.9, t);
+  const shockwaveProgress =
+    t >= 0.78 && t <= 0.96 ? smoothstep(0.78, 0.95, t) : -1;
+
+  // Controlled camera-only shake: gentle tension in Phase 2-3 + crisp damped impact beat in Phase 5
+  const preTremor = bellCurve(0.24, 0.46, 0.66, t) * 0.22 * tuning.shakePeak;
+  const impactShake =
+    t >= 0.78 && t <= 0.89
+      ? Math.exp(-(t - 0.78) * 32) * tuning.shakePeak
+      : 0;
+  const cameraShakeIntensity = Math.min(1, preTremor + impactShake);
+
+  // Phase 6: Final Reveal (0.86 -> 1.00)
+  const revealLocal = smoothstep(0.85, 0.99, t);
+  const revealSweep = t >= 0.84 ? -0.55 + revealLocal * 2.2 : -1;
+
+  // Coordinated collision-safe physical expansion during Phases 3-4, locking crisp at Impact (0.80)
+  const physicalEnvelope = bellCurve(0.26, 0.54, 0.82, t);
+  const particleActivity =
+    bellCurve(0.24, 0.52, 0.89, t) * tuning.particlePeak + impactPulse * 0.35;
+
+  const extraGroupYaw = smootherstep(0.08, 0.88, t) * tuning.yawSpan;
+  const extraGroupPitch =
+    Math.sin(t * Math.PI * 2) * physicalEnvelope * tuning.pitchPeak;
+
+  const cameraDollyOffsetZ =
+    physicalEnvelope * 0.52 -
+    impactPulse * 0.28 +
+    bellCurve(0.86, 0.93, 1.0, t) * -0.22;
+
+  const lightBoost =
+    1 -
+    environmentDim * 0.22 +
+    accumulationEnergy * 0.24 +
+    physicalEnvelope * 0.28 +
+    impactPulse * 0.92 +
+    bellCurve(0.88, 0.94, 1.0, t) * 0.24;
 
   return {
-    t,
     phase,
+    overallProgress: t,
+    environmentDim,
     awakeningEnergy,
+    accumulationEnergy,
+    breakdownIntensity,
     shaderWaveProgress,
-    physicalEnvelope,
+    morphIntensity: physicalEnvelope * tuning.morphPeak,
+    particleActivity: Math.min(1, particleActivity),
+    impactPulse,
+    shockwaveProgress,
+    cameraShakeIntensity,
     revealSweep,
-    cameraDollyOffsetZ: expansionPullback + finalDolly,
-    lightBoost: 1 + awakeningEnergy * 0.18 + physicalEnvelope * 0.34 + bellCurve(0.84, 0.92, 1.0, t) * 0.28,
+    ringSeparationZ: physicalEnvelope * tuning.separationPeak,
+    sculptureScaleMultiplier:
+      1 + physicalEnvelope * tuning.scalePeak + impactPulse * 0.024,
+    extraGroupYaw,
+    extraGroupPitch,
+    ringTiltDelta: physicalEnvelope * tuning.tiltPeak,
+    cameraDollyOffsetZ,
+    lightBoost: Math.max(0.72, lightBoost),
+    innerRingReveal: smootherstep(0.42, 0.81, t),
   };
 }
 
 /**
- * Modular Evolution Style Registry
- * ----------------------------------------------------------------------------
- * Each evolution style combines a distinct 3D GLSL surface propagation shader
- * (`shaderStyleIndex`) with bespoke 5-phase physical ring kinematics.
- * You can customize or add new evolution choreographies here independently.
+ * Refined Reverse-Evolution Rewind Choreography for `Celebrate Again`.
+ * Smoothly rewinds the current month's material back into the previous month's exact edition,
+ * followed by a quiet anticipation hold before the full 6-phase forward replay begins.
+ */
+export function evaluateRewindFrame(
+  tNorm: number,
+  isAnticipationHold: boolean
+): EvolutionFrameKinematics {
+  if (isAnticipationHold) {
+    const t = Math.min(1, Math.max(0, tNorm));
+    return {
+      ...IDLE_EVOLUTION_FRAME,
+      phase: "anticipation",
+      overallProgress: t,
+      environmentDim: 0.22 + t * 0.16,
+      awakeningEnergy: t * 0.45,
+      shaderWaveProgress: 0, // Strictly holds the previous edition visibly
+      cameraDollyOffsetZ: 0.22 * (1 - t * 0.35),
+      lightBoost: 0.96 + t * 0.08,
+      innerRingReveal: 0,
+    };
+  }
+
+  const t = Math.min(1, Math.max(0, tNorm));
+  const reverseWave = 1 - smootherstep(0.06, 0.92, t);
+  const envelope = bellCurve(0.05, 0.48, 0.95, t);
+
+  return {
+    phase: "rewind",
+    overallProgress: t,
+    environmentDim: envelope * 0.32,
+    awakeningEnergy: envelope * 0.35,
+    accumulationEnergy: envelope * 0.48,
+    breakdownIntensity: envelope * 0.32,
+    shaderWaveProgress: reverseWave,
+    morphIntensity: envelope * 0.35,
+    particleActivity: envelope * 0.45,
+    impactPulse: 0,
+    shockwaveProgress: -1,
+    cameraShakeIntensity: 0,
+    revealSweep: -1,
+    ringSeparationZ: envelope * 0.24,
+    sculptureScaleMultiplier: 1 - envelope * 0.03,
+    extraGroupYaw: -smootherstep(0, 1, t) * 0.42,
+    extraGroupPitch: -envelope * 0.08,
+    ringTiltDelta: -envelope * 0.1,
+    cameraDollyOffsetZ: envelope * 0.32,
+    lightBoost: 1 + envelope * 0.15,
+    innerRingReveal: reverseWave,
+  };
+}
+
+/**
+ * Extensible Library of 15 Unique Modular Evolution Styles
  */
 export const EVOLUTION_STYLE_MODULES: Record<
   EvolutionStyleId,
   EvolutionStyleModule
 > = {
-  "liquid-mercury": {
-    id: "liquid-mercury",
+  "liquid-metal-reconstruction": {
+    id: "liquid-metal-reconstruction",
     shaderStyleIndex: 0,
-    label: "Liquid Metal Flow",
-    evaluateFrame: (tNorm) => {
-      const b = buildStandardFivePhaseBase(tNorm);
-      return {
-        phase: b.phase,
-        overallProgress: b.t,
-        awakeningEnergy: b.awakeningEnergy,
-        shaderWaveProgress: b.shaderWaveProgress,
-        morphIntensity: b.physicalEnvelope * 0.85,
-        revealSweep: b.revealSweep,
-        ringSeparationZ: b.physicalEnvelope * 0.32,
-        sculptureScaleMultiplier: 1 + b.physicalEnvelope * 0.055,
-        extraGroupYaw: smootherstep(0.08, 0.92, b.t) * Math.PI * 0.65,
-        extraGroupPitch: Math.sin(b.t * Math.PI * 2) * b.physicalEnvelope * 0.18,
-        extraRingATilt: Math.sin(b.t * Math.PI) * 0.16,
-        extraRingBTilt: -Math.sin(b.t * Math.PI) * 0.16,
-        cameraDollyOffsetZ: b.cameraDollyOffsetZ,
-        lightBoost: b.lightBoost,
-        innerRingReveal: smootherstep(0.35, 0.82, b.t),
-      };
-    },
+    label: "Liquid Metal Reconstruction",
+    particleStyle: "embers",
+    evaluateFrame: (t) =>
+      buildSixPhaseKinematics(t, {
+        yawSpan: Math.PI * 0.72,
+        pitchPeak: 0.18,
+        separationPeak: 0.36,
+        tiltPeak: 0.16,
+        scalePeak: 0.055,
+        morphPeak: 0.85,
+        shakePeak: 0.65,
+        particlePeak: 0.72,
+      }),
   },
-
-  "crystalline-growth": {
-    id: "crystalline-growth",
+  "crystal-formation": {
+    id: "crystal-formation",
     shaderStyleIndex: 1,
-    label: "Faceted Crystal Accretion",
-    evaluateFrame: (tNorm) => {
-      const b = buildStandardFivePhaseBase(tNorm);
-      return {
-        phase: b.phase,
-        overallProgress: b.t,
-        awakeningEnergy: b.awakeningEnergy,
-        shaderWaveProgress: b.shaderWaveProgress,
-        morphIntensity: b.physicalEnvelope * 1.0,
-        revealSweep: b.revealSweep,
-        ringSeparationZ: b.physicalEnvelope * 0.42,
-        sculptureScaleMultiplier: 1 + b.physicalEnvelope * 0.068,
-        extraGroupYaw: smootherstep(0.1, 0.9, b.t) * Math.PI * 0.5,
-        extraGroupPitch: b.physicalEnvelope * 0.22,
-        extraRingATilt: b.physicalEnvelope * 0.22,
-        extraRingBTilt: -b.physicalEnvelope * 0.22,
-        cameraDollyOffsetZ: b.cameraDollyOffsetZ * 1.1,
-        lightBoost: b.lightBoost * 1.06,
-        innerRingReveal: smootherstep(0.3, 0.78, b.t),
-      };
-    },
+    label: "Crystal Formation",
+    particleStyle: "crystals",
+    evaluateFrame: (t) =>
+      buildSixPhaseKinematics(t, {
+        yawSpan: Math.PI * 0.62,
+        pitchPeak: 0.22,
+        separationPeak: 0.44,
+        tiltPeak: 0.2,
+        scalePeak: 0.068,
+        morphPeak: 1.0,
+        shakePeak: 0.78,
+        particlePeak: 0.88,
+      }),
   },
-
+  "obsidian-fracture": {
+    id: "obsidian-fracture",
+    shaderStyleIndex: 2,
+    label: "Obsidian Fracture",
+    particleStyle: "crystals",
+    evaluateFrame: (t) =>
+      buildSixPhaseKinematics(t, {
+        yawSpan: Math.PI * 0.66,
+        pitchPeak: -0.2,
+        separationPeak: 0.48,
+        tiltPeak: -0.22,
+        scalePeak: 0.065,
+        morphPeak: 0.95,
+        shakePeak: 0.92,
+        particlePeak: 0.9,
+      }),
+  },
+  "metallic-forging": {
+    id: "metallic-forging",
+    shaderStyleIndex: 3,
+    label: "Metallic Forging",
+    particleStyle: "embers",
+    evaluateFrame: (t) =>
+      buildSixPhaseKinematics(t, {
+        yawSpan: Math.PI * 0.78,
+        pitchPeak: 0.16,
+        separationPeak: 0.34,
+        tiltPeak: 0.18,
+        scalePeak: 0.052,
+        morphPeak: 0.75,
+        shakePeak: 0.88,
+        particlePeak: 0.92,
+      }),
+  },
+  "diamond-crystallization": {
+    id: "diamond-crystallization",
+    shaderStyleIndex: 4,
+    label: "Diamond Crystallization (Sovereign)",
+    particleStyle: "crystals",
+    evaluateFrame: (t) =>
+      buildSixPhaseKinematics(t, {
+        yawSpan: Math.PI,
+        pitchPeak: 0.24,
+        separationPeak: 0.56,
+        tiltPeak: 0.24,
+        scalePeak: 0.085,
+        morphPeak: 1.0,
+        shakePeak: 0.95,
+        particlePeak: 1.0,
+      }),
+  },
+  "molecular-reassembly": {
+    id: "molecular-reassembly",
+    shaderStyleIndex: 5,
+    label: "Molecular Reassembly",
+    particleStyle: "dust",
+    evaluateFrame: (t) =>
+      buildSixPhaseKinematics(t, {
+        yawSpan: Math.PI * 0.82,
+        pitchPeak: 0.15,
+        separationPeak: 0.46,
+        tiltPeak: 0.22,
+        scalePeak: 0.072,
+        morphPeak: 1.05,
+        shakePeak: 0.62,
+        particlePeak: 0.95,
+      }),
+  },
   "thermal-oxidation": {
     id: "thermal-oxidation",
-    shaderStyleIndex: 2,
-    label: "Controlled Thermal Tempering",
-    evaluateFrame: (tNorm) => {
-      const b = buildStandardFivePhaseBase(tNorm);
-      return {
-        phase: b.phase,
-        overallProgress: b.t,
-        awakeningEnergy: b.awakeningEnergy * 1.2,
-        shaderWaveProgress: b.shaderWaveProgress,
-        morphIntensity: b.physicalEnvelope * 0.45,
-        revealSweep: b.revealSweep,
-        ringSeparationZ: b.physicalEnvelope * 0.26,
-        sculptureScaleMultiplier: 1 + b.physicalEnvelope * 0.042,
-        extraGroupYaw: smootherstep(0.05, 0.94, b.t) * Math.PI * 0.75,
-        extraGroupPitch: -b.physicalEnvelope * 0.16,
-        extraRingATilt: Math.sin(b.t * Math.PI * 2) * 0.12,
-        extraRingBTilt: -Math.sin(b.t * Math.PI * 2) * 0.12,
-        cameraDollyOffsetZ: b.cameraDollyOffsetZ * 0.9,
-        lightBoost: b.lightBoost,
-        innerRingReveal: smootherstep(0.4, 0.85, b.t),
-      };
-    },
-  },
-
-  "dissolve-reconstruct": {
-    id: "dissolve-reconstruct",
-    shaderStyleIndex: 3,
-    label: "Cellular Alloy Reconstruction",
-    evaluateFrame: (tNorm) => {
-      const b = buildStandardFivePhaseBase(tNorm);
-      return {
-        phase: b.phase,
-        overallProgress: b.t,
-        awakeningEnergy: b.awakeningEnergy,
-        shaderWaveProgress: b.shaderWaveProgress,
-        morphIntensity: b.physicalEnvelope * 1.1,
-        revealSweep: b.revealSweep,
-        ringSeparationZ: b.physicalEnvelope * 0.48,
-        sculptureScaleMultiplier: 1 + b.physicalEnvelope * 0.075,
-        extraGroupYaw: smootherstep(0.12, 0.88, b.t) * Math.PI * 0.8,
-        extraGroupPitch: Math.cos(b.t * Math.PI * 2) * b.physicalEnvelope * 0.15,
-        extraRingATilt: b.physicalEnvelope * 0.26,
-        extraRingBTilt: -b.physicalEnvelope * 0.26,
-        cameraDollyOffsetZ: b.cameraDollyOffsetZ * 1.15,
-        lightBoost: b.lightBoost * 1.05,
-        innerRingReveal: smootherstep(0.38, 0.82, b.t),
-      };
-    },
-  },
-
-  "precision-assembly": {
-    id: "precision-assembly",
-    shaderStyleIndex: 4,
-    label: "Precision Mechanical Re-Locking",
-    evaluateFrame: (tNorm) => {
-      const b = buildStandardFivePhaseBase(tNorm);
-      // Clean architectural separation, counter-index rotation, and crisp detent lock
-      const detent = bellCurve(0.2, 0.48, 0.78, b.t);
-      return {
-        phase: b.phase,
-        overallProgress: b.t,
-        awakeningEnergy: b.awakeningEnergy,
-        shaderWaveProgress: b.shaderWaveProgress,
-        morphIntensity: detent * 0.6,
-        revealSweep: b.revealSweep,
-        ringSeparationZ: detent * 0.52,
-        sculptureScaleMultiplier: 1 + detent * 0.06,
-        extraGroupYaw: smootherstep(0.14, 0.84, b.t) * Math.PI,
-        extraGroupPitch: detent * 0.2,
-        extraRingATilt: detent * 0.32,
-        extraRingBTilt: -detent * 0.32,
-        cameraDollyOffsetZ: b.cameraDollyOffsetZ,
-        lightBoost: b.lightBoost,
-        innerRingReveal: smootherstep(0.42, 0.8, b.t),
-      };
-    },
-  },
-
-  "iridescent-wave": {
-    id: "iridescent-wave",
-    shaderStyleIndex: 5,
-    label: "Dichroic Light Emergence",
-    evaluateFrame: (tNorm) => {
-      const b = buildStandardFivePhaseBase(tNorm);
-      return {
-        phase: b.phase,
-        overallProgress: b.t,
-        awakeningEnergy: b.awakeningEnergy,
-        shaderWaveProgress: b.shaderWaveProgress,
-        morphIntensity: b.physicalEnvelope * 0.65,
-        revealSweep: b.revealSweep,
-        ringSeparationZ: b.physicalEnvelope * 0.3,
-        sculptureScaleMultiplier: 1 + b.physicalEnvelope * 0.05,
-        extraGroupYaw: smootherstep(0.06, 0.94, b.t) * Math.PI * 0.9,
-        extraGroupPitch: Math.sin(b.t * Math.PI * 3) * b.physicalEnvelope * 0.14,
-        extraRingATilt: Math.sin(b.t * Math.PI) * 0.18,
-        extraRingBTilt: -Math.sin(b.t * Math.PI) * 0.18,
-        cameraDollyOffsetZ: b.cameraDollyOffsetZ,
-        lightBoost: b.lightBoost * 1.08,
-        innerRingReveal: smootherstep(0.35, 0.8, b.t),
-      };
-    },
-  },
-
-  "obsidian-core-reveal": {
-    id: "obsidian-core-reveal",
     shaderStyleIndex: 6,
-    label: "Reflective Core Unveiling",
-    evaluateFrame: (tNorm) => {
-      const b = buildStandardFivePhaseBase(tNorm);
-      return {
-        phase: b.phase,
-        overallProgress: b.t,
-        awakeningEnergy: b.awakeningEnergy,
-        shaderWaveProgress: b.shaderWaveProgress,
-        morphIntensity: b.physicalEnvelope * 0.72,
-        revealSweep: b.revealSweep,
-        ringSeparationZ: b.physicalEnvelope * 0.36,
-        sculptureScaleMultiplier: 1 + b.physicalEnvelope * 0.058,
-        extraGroupYaw: smootherstep(0.1, 0.9, b.t) * Math.PI * 0.6,
-        extraGroupPitch: -b.physicalEnvelope * 0.21,
-        extraRingATilt: -b.physicalEnvelope * 0.2,
-        extraRingBTilt: b.physicalEnvelope * 0.2,
-        cameraDollyOffsetZ: b.cameraDollyOffsetZ,
-        lightBoost: b.lightBoost * 1.06,
-        innerRingReveal: smootherstep(0.36, 0.82, b.t),
-      };
-    },
+    label: "Thermal Oxidation",
+    particleStyle: "embers",
+    evaluateFrame: (t) =>
+      buildSixPhaseKinematics(t, {
+        yawSpan: Math.PI * 0.7,
+        pitchPeak: -0.15,
+        separationPeak: 0.28,
+        tiltPeak: 0.13,
+        scalePeak: 0.045,
+        morphPeak: 0.55,
+        shakePeak: 0.6,
+        particlePeak: 0.68,
+      }),
   },
-
-  "sovereign-anniversary": {
-    id: "sovereign-anniversary",
+  "energy-infusion": {
+    id: "energy-infusion",
     shaderStyleIndex: 7,
-    label: "Sovereign Annual Grand Evolution",
-    evaluateFrame: (tNorm) => {
-      const t = Math.min(1, Math.max(0, tNorm));
-      const phase = resolvePhaseName(t);
-      const awakeningEnergy = bellCurve(0.0, 0.15, 0.4, t) * 1.25;
-      const shaderWaveProgress = smootherstep(0.12, 0.84, t);
-      const grandExpansion = bellCurve(0.2, 0.52, 0.85, t);
-      const revealLocal = smoothstep(0.82, 0.99, t);
-      const revealSweep = t >= 0.81 ? -0.6 + revealLocal * 2.3 : -1.0;
-
-      return {
-        phase,
-        overallProgress: t,
-        awakeningEnergy,
-        shaderWaveProgress,
-        morphIntensity: grandExpansion * 0.95,
-        revealSweep,
-        ringSeparationZ: grandExpansion * 0.58,
-        sculptureScaleMultiplier: 1 + grandExpansion * 0.088,
-        // Full majestic 180° sculptural turn revealing the newly formed inner sovereign crystal ring
-        extraGroupYaw: smootherstep(0.08, 0.92, t) * Math.PI,
-        extraGroupPitch: Math.sin(t * Math.PI * 2) * grandExpansion * 0.24,
-        extraRingATilt: grandExpansion * 0.28,
-        extraRingBTilt: -grandExpansion * 0.28,
-        cameraDollyOffsetZ:
-          grandExpansion * 0.65 + bellCurve(0.82, 0.92, 1.0, t) * -0.34,
-        lightBoost:
-          1 +
-          awakeningEnergy * 0.22 +
-          grandExpansion * 0.42 +
-          bellCurve(0.83, 0.92, 1.0, t) * 0.35,
-        // Smooth emergence of the 3rd inner sovereign ring during Phase 3
-        innerRingReveal: smootherstep(0.28, 0.76, t),
-      };
-    },
+    label: "Energy Infusion",
+    particleStyle: "magnetic",
+    evaluateFrame: (t) =>
+      buildSixPhaseKinematics(t, {
+        yawSpan: Math.PI * 0.88,
+        pitchPeak: 0.2,
+        separationPeak: 0.42,
+        tiltPeak: 0.19,
+        scalePeak: 0.068,
+        morphPeak: 0.82,
+        shakePeak: 0.84,
+        particlePeak: 0.9,
+      }),
+  },
+  "surface-material-shedding": {
+    id: "surface-material-shedding",
+    shaderStyleIndex: 8,
+    label: "Surface Material Shedding",
+    particleStyle: "dust",
+    evaluateFrame: (t) =>
+      buildSixPhaseKinematics(t, {
+        yawSpan: Math.PI * 0.64,
+        pitchPeak: -0.18,
+        separationPeak: 0.38,
+        tiltPeak: -0.17,
+        scalePeak: 0.056,
+        morphPeak: 0.78,
+        shakePeak: 0.72,
+        particlePeak: 0.86,
+      }),
+  },
+  "magnetic-fragment-reconstruction": {
+    id: "magnetic-fragment-reconstruction",
+    shaderStyleIndex: 9,
+    label: "Magnetic Fragment Reconstruction",
+    particleStyle: "magnetic",
+    evaluateFrame: (t) =>
+      buildSixPhaseKinematics(t, {
+        yawSpan: Math.PI * 0.92,
+        pitchPeak: 0.19,
+        separationPeak: 0.52,
+        tiltPeak: 0.23,
+        scalePeak: 0.074,
+        morphPeak: 0.92,
+        shakePeak: 0.82,
+        particlePeak: 0.96,
+      }),
+  },
+  "precision-mechanical-assembly": {
+    id: "precision-mechanical-assembly",
+    shaderStyleIndex: 10,
+    label: "Precision Mechanical Assembly",
+    particleStyle: "dust",
+    evaluateFrame: (t) =>
+      buildSixPhaseKinematics(t, {
+        yawSpan: Math.PI,
+        pitchPeak: 0.17,
+        separationPeak: 0.5,
+        tiltPeak: 0.25,
+        scalePeak: 0.06,
+        morphPeak: 0.62,
+        shakePeak: 0.76,
+        particlePeak: 0.62,
+      }),
+  },
+  "iridescent-phase-transformation": {
+    id: "iridescent-phase-transformation",
+    shaderStyleIndex: 11,
+    label: "Iridescent Phase Transformation",
+    particleStyle: "crystals",
+    evaluateFrame: (t) =>
+      buildSixPhaseKinematics(t, {
+        yawSpan: Math.PI * 0.86,
+        pitchPeak: 0.16,
+        separationPeak: 0.34,
+        tiltPeak: 0.16,
+        scalePeak: 0.054,
+        morphPeak: 0.7,
+        shakePeak: 0.64,
+        particlePeak: 0.78,
+      }),
+  },
+  "metallic-fluid-solidification": {
+    id: "metallic-fluid-solidification",
+    shaderStyleIndex: 12,
+    label: "Metallic Fluid Solidification",
+    particleStyle: "embers",
+    evaluateFrame: (t) =>
+      buildSixPhaseKinematics(t, {
+        yawSpan: Math.PI * 0.74,
+        pitchPeak: 0.15,
+        separationPeak: 0.32,
+        tiltPeak: 0.15,
+        scalePeak: 0.058,
+        morphPeak: 0.88,
+        shakePeak: 0.7,
+        particlePeak: 0.74,
+      }),
+  },
+  "light-driven-reconstruction": {
+    id: "light-driven-reconstruction",
+    shaderStyleIndex: 13,
+    label: "Light-Driven Material Reconstruction",
+    particleStyle: "dust",
+    evaluateFrame: (t) =>
+      buildSixPhaseKinematics(t, {
+        yawSpan: Math.PI * 0.68,
+        pitchPeak: 0.14,
+        separationPeak: 0.3,
+        tiltPeak: 0.14,
+        scalePeak: 0.048,
+        morphPeak: 0.58,
+        shakePeak: 0.58,
+        particlePeak: 0.7,
+      }),
+  },
+  "controlled-geometric-morphing": {
+    id: "controlled-geometric-morphing",
+    shaderStyleIndex: 14,
+    label: "Controlled Geometric Morphing",
+    particleStyle: "magnetic",
+    evaluateFrame: (t) =>
+      buildSixPhaseKinematics(t, {
+        yawSpan: Math.PI * 0.84,
+        pitchPeak: 0.21,
+        separationPeak: 0.45,
+        tiltPeak: 0.21,
+        scalePeak: 0.066,
+        morphPeak: 1.0,
+        shakePeak: 0.74,
+        particlePeak: 0.8,
+      }),
   },
 };
 
 export const IDLE_EVOLUTION_FRAME: EvolutionFrameKinematics = {
   phase: "idle",
   overallProgress: 1,
+  environmentDim: 0,
   awakeningEnergy: 0,
+  accumulationEnergy: 0,
+  breakdownIntensity: 0,
   shaderWaveProgress: 1,
   morphIntensity: 0,
+  particleActivity: 0,
+  impactPulse: 0,
+  shockwaveProgress: -1,
+  cameraShakeIntensity: 0,
   revealSweep: -1,
   ringSeparationZ: 0,
   sculptureScaleMultiplier: 1,
   extraGroupYaw: 0,
   extraGroupPitch: 0,
-  extraRingATilt: 0,
-  extraRingBTilt: 0,
+  ringTiltDelta: 0,
   cameraDollyOffsetZ: 0,
   lightBoost: 1,
   innerRingReveal: 1,

@@ -3,15 +3,18 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CelebrationModal } from "@/components/celebration/CelebrationModal";
+import type { SculptureSequenceCommand } from "@/components/three/IntertwinedRingsScene";
 import { CelebrateCrownButton } from "@/components/timepiece/CelebrateCrownButton";
 import { CountdownReadout } from "@/components/timepiece/CountdownReadout";
 import { MILESTONE_CONFIG } from "@/config/milestone.config";
 import {
+  MATERIAL_EDITION_PRESETS,
   getEditionByIdOrKey,
   resolveEditionForYearMonth,
 } from "@/editions/catalog";
 import type { EvolutionStyleId, SculptureEdition } from "@/editions/types";
 import { useTimepieceState } from "@/hooks/useTimepieceState";
+import { unlockCinematicAudio } from "@/lib/cinematic-audio";
 import {
   breakDownSeconds,
   type MilestoneIdentity,
@@ -35,11 +38,12 @@ const DevEditionStudio = dynamic(
 
 const ZERO_COUNTDOWN = breakDownSeconds(0, false);
 const SEEN_EDITION_STORAGE_KEY = "nhiczed:v1:seen-edition";
+const INITIAL_FALLBACK_EDITION = MATERIAL_EDITION_PRESETS["brushed-titanium"];
 
 export function MilestoneExperience() {
   const { snapshot, isHydrated } = useTimepieceState(MILESTONE_CONFIG);
 
-  // Authoritative calendar-driven monthly editions
+  // Authoritative calendar-driven monthly editions (never randomly regenerated)
   const calendarTargetEdition = useMemo(
     () =>
       resolveEditionForYearMonth(
@@ -56,30 +60,50 @@ export function MilestoneExperience() {
         snapshot.previousEdition.year,
         snapshot.previousEdition.month,
         MILESTONE_CONFIG.anniversaryMonth
-      ),
+      ) ?? INITIAL_FALLBACK_EDITION,
     [snapshot.previousEdition.year, snapshot.previousEdition.month]
   );
 
-  // Active 3D Sculpture Edition & Evolution Orchestration State
-  const [overrideTargetEdition, setOverrideTargetEdition] =
+  // Active 3D Sculpture Edition & Coordinated Sequence Command State
+  const [devOverrideEdition, setDevOverrideEdition] =
     useState<SculptureEdition | null>(null);
-  const [evolutionSourceEdition, setEvolutionSourceEdition] =
-    useState<SculptureEdition | null>(null);
-  const [evolutionStyleOverride, setEvolutionStyleOverride] =
-    useState<EvolutionStyleId | null>(null);
-  const [evolutionRunId, setEvolutionRunId] = useState(0);
-
-  // Development-only preview studio visibility (strictly separate from production UI)
+  const [sequenceCommand, setSequenceCommand] =
+    useState<SculptureSequenceCommand | null>(null);
+  const [isReplaySequenceRunning, setIsReplaySequenceRunning] = useState(false);
   const [isDevStudioOpen, setIsDevStudioOpen] = useState(false);
 
-  const effectiveTargetEdition = overrideTargetEdition ?? calendarTargetEdition;
-  const effectiveSourceEdition =
-    evolutionSourceEdition ?? calendarPreviousEdition;
+  const effectiveActiveEdition = devOverrideEdition ?? calendarTargetEdition;
 
+  const commandCounterRef = useRef(0);
   const hasCheckedInitialVisitRef = useRef(false);
   const trackedCalendarKeyRef = useRef<string | null>(null);
+  const activeReplayMilestoneRef = useRef<MilestoneIdentity | null>(null);
+  const isCelebrateUnlockedRef = useRef(snapshot.isCelebrateUnlocked);
 
-  // 1. Handle URL dev preview parameters (?studio=1, ?edition=..., ?evolve=1) & First-Visit Evolution
+  useEffect(() => {
+    isCelebrateUnlockedRef.current = snapshot.isCelebrateUnlocked;
+  }, [snapshot.isCelebrateUnlocked]);
+
+  const dispatchCommand = useCallback(
+    (
+      kind: SculptureSequenceCommand["kind"],
+      fromEdition: SculptureEdition,
+      toEdition: SculptureEdition,
+      styleOverride?: EvolutionStyleId | null
+    ) => {
+      commandCounterRef.current += 1;
+      setSequenceCommand({
+        id: commandCounterRef.current,
+        kind,
+        fromEdition,
+        toEdition,
+        styleOverride: styleOverride ?? null,
+      });
+    },
+    []
+  );
+
+  // 1. Handle dev URL presets (?studio=1, ?edition=..., ?evolve=1) & First-Visit Monthly Evolution
   useEffect(() => {
     if (!isHydrated || hasCheckedInitialVisitRef.current) return;
     hasCheckedInitialVisitRef.current = true;
@@ -94,7 +118,9 @@ export function MilestoneExperience() {
       }
 
       const requestedEditionParam = params.get("edition");
-      const requestedStyleParam = params.get("evolveStyle") as EvolutionStyleId | null;
+      const requestedStyleParam = params.get(
+        "evolveStyle"
+      ) as EvolutionStyleId | null;
       const forceEvolveParam = params.get("evolve") === "1";
 
       if (requestedEditionParam) {
@@ -103,27 +129,34 @@ export function MilestoneExperience() {
           MILESTONE_CONFIG.anniversaryMonth
         );
         if (customEd) {
-          setOverrideTargetEdition(customEd);
+          setDevOverrideEdition(customEd);
           if (forceEvolveParam) {
-            setEvolutionSourceEdition(calendarTargetEdition);
-            setEvolutionStyleOverride(requestedStyleParam);
-            setEvolutionRunId((r) => r + 1);
+            dispatchCommand(
+              "evolve",
+              calendarTargetEdition,
+              customEd,
+              requestedStyleParam
+            );
+          } else {
+            dispatchCommand("snap", customEd, customEd);
           }
           return;
         }
       }
 
       if (forceEvolveParam) {
-        setEvolutionSourceEdition(calendarPreviousEdition);
-        setEvolutionStyleOverride(requestedStyleParam);
-        setEvolutionRunId((r) => r + 1);
+        dispatchCommand(
+          "evolve",
+          calendarPreviousEdition,
+          calendarTargetEdition,
+          requestedStyleParam
+        );
         return;
       }
     }
 
-    // Production & Standard Behavior:
-    // Play the 5-phase evolution once upon the visitor's FIRST visit to a new monthly edition,
-    // without forcing a replay on subsequent page refreshes.
+    // Standard Behavior: Play the 6-phase evolution once upon the visitor's FIRST visit
+    // to a newly arrived monthly edition, without forcing replays on subsequent page refreshes.
     try {
       const previouslySeenKey = window.localStorage.getItem(
         SEEN_EDITION_STORAGE_KEY
@@ -140,19 +173,22 @@ export function MilestoneExperience() {
           SEEN_EDITION_STORAGE_KEY,
           calendarTargetEdition.id
         );
-        setEvolutionSourceEdition(priorEd);
-        setEvolutionStyleOverride(null);
-        setEvolutionRunId((r) => r + 1);
+        dispatchCommand("evolve", priorEd, calendarTargetEdition);
       }
     } catch {
       // Ignore storage access errors in private browsing modes
     }
-  }, [isHydrated, calendarTargetEdition, calendarPreviousEdition]);
+  }, [
+    isHydrated,
+    calendarTargetEdition,
+    calendarPreviousEdition,
+    dispatchCommand,
+  ]);
 
-  // 2. Live Midnight Monthly / Anniversary Evolution Transition (while visitor is watching live)
+  // 2. Live Midnight Monthly / Anniversary Evolution (while visitor stays on page across 12:00 AM on the 3rd)
   useEffect(() => {
     if (!isHydrated || !hasCheckedInitialVisitRef.current) return;
-    if (overrideTargetEdition !== null) return;
+    if (devOverrideEdition !== null) return;
 
     if (
       trackedCalendarKeyRef.current !== null &&
@@ -174,18 +210,17 @@ export function MilestoneExperience() {
         // Ignore
       }
 
-      setEvolutionSourceEdition(fromEd);
-      setEvolutionStyleOverride(null);
-      setEvolutionRunId((r) => r + 1);
+      dispatchCommand("evolve", fromEd, calendarTargetEdition);
     }
   }, [
     isHydrated,
     calendarTargetEdition,
     calendarPreviousEdition,
-    overrideTargetEdition,
+    devOverrideEdition,
+    dispatchCommand,
   ]);
 
-  // 3. Development-only keyboard shortcut (Shift + E) to toggle Dev Studio locally
+  // 3. Development-only keyboard shortcut (Shift + E) to toggle Dev Sculpture Studio locally
   useEffect(() => {
     if (process.env.NODE_ENV === "production") return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -200,7 +235,7 @@ export function MilestoneExperience() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // --- Celebration Experience Modal State (Strictly Separate from Monthly Evolution) ---
+  // --- Celebration Experience & Full Celebrate Again Replay Pipeline ---
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isConcludingGracefully, setIsConcludingGracefully] = useState(false);
   const [replayCount, setReplayCount] = useState(0);
@@ -230,8 +265,58 @@ export function MilestoneExperience() {
     });
   }, []);
 
-  const handleOpenCelebration = useCallback(() => {
-    if (!snapshot.isCelebrateUnlocked) return;
+  /**
+   * Launches the complete Celebrate Again experience:
+   * 1. Suspends drag interactions and hides modal cleanly.
+   * 2. Rewinds the sculpture smoothly to the EXACT previous month's material edition.
+   * 3. Holds briefly in anticipation so the previous form is unmistakable.
+   * 4. Replays the full 6-phase cinematic evolution from previous -> current edition.
+   * 5. Opens the associated manually configured celebration modal upon final reveal.
+   * Zero mutation to milestone counters, dates, stored keys, or countdown timers.
+   */
+  const startFullCelebrationReplay = useCallback(() => {
+    if (!snapshot.isCelebrateUnlocked || isReplaySequenceRunning) return;
+    unlockCinematicAudio();
+
+    if (gracefulCloseTimerRef.current) {
+      clearTimeout(gracefulCloseTimerRef.current);
+      gracefulCloseTimerRef.current = null;
+    }
+
+    setIsModalOpen(false);
+    setIsConcludingGracefully(false);
+    setIsReplaySequenceRunning(true);
+    activeReplayMilestoneRef.current = snapshot.milestone;
+
+    // Strict Replay State Integrity: always replay the exact previous -> current edition pair
+    const targetEd = devOverrideEdition ?? calendarTargetEdition;
+    const prevEd =
+      calendarPreviousEdition.id === targetEd.id
+        ? INITIAL_FALLBACK_EDITION
+        : calendarPreviousEdition;
+
+    dispatchCommand("replay-full", prevEd, targetEd);
+  }, [
+    snapshot.isCelebrateUnlocked,
+    snapshot.milestone,
+    isReplaySequenceRunning,
+    devOverrideEdition,
+    calendarTargetEdition,
+    calendarPreviousEdition,
+    dispatchCommand,
+  ]);
+
+  const handleCelebrateButtonClick = useCallback(() => {
+    if (!snapshot.isCelebrateUnlocked || isReplaySequenceRunning) return;
+    unlockCinematicAudio();
+
+    const hasAlreadyPlayed = playedMilestoneKey === snapshot.milestone.key;
+    if (hasAlreadyPlayed) {
+      startFullCelebrationReplay();
+      return;
+    }
+
+    // First Celebrate click on this celebration day opens the configured celebration module directly
     if (gracefulCloseTimerRef.current) {
       clearTimeout(gracefulCloseTimerRef.current);
       gracefulCloseTimerRef.current = null;
@@ -241,7 +326,38 @@ export function MilestoneExperience() {
     setPlayedMilestoneKey(snapshot.milestone.key);
     setReplayCount((c) => c + 1);
     setIsModalOpen(true);
-  }, [snapshot.isCelebrateUnlocked, snapshot.milestone]);
+  }, [
+    snapshot.isCelebrateUnlocked,
+    snapshot.milestone,
+    isReplaySequenceRunning,
+    playedMilestoneKey,
+    startFullCelebrationReplay,
+  ]);
+
+  const handleSequenceComplete = useCallback(
+    (_commandId: number, kind: SculptureSequenceCommand["kind"]) => {
+      if (kind !== "replay-full") return;
+      setIsReplaySequenceRunning(false);
+
+      // If celebration availability expired at midnight during the replay, gracefully conclude
+      // without opening the expired celebration modal while keeping the current evolved edition intact.
+      if (!isCelebrateUnlockedRef.current) {
+        activeReplayMilestoneRef.current = null;
+        return;
+      }
+
+      const milestoneToShow =
+        activeReplayMilestoneRef.current ?? snapshot.milestone;
+      activeReplayMilestoneRef.current = null;
+
+      setLockedModalMilestone(milestoneToShow);
+      setIsConcludingGracefully(false);
+      setPlayedMilestoneKey(milestoneToShow.key);
+      setReplayCount((c) => c + 1);
+      setIsModalOpen(true);
+    },
+    [snapshot.milestone]
+  );
 
   const handleCloseCelebration = useCallback(() => {
     if (gracefulCloseTimerRef.current) {
@@ -253,11 +369,7 @@ export function MilestoneExperience() {
     restoreFocusAfterModal(snapshot.isCelebrateUnlocked);
   }, [restoreFocusAfterModal, snapshot.isCelebrateUnlocked]);
 
-  const handleReplayCelebration = useCallback(() => {
-    if (isConcludingGracefully) return;
-    setReplayCount((c) => c + 1);
-  }, [isConcludingGracefully]);
-
+  // Graceful conclusion if 12:00 AM on the 4th strikes while the Celebration Modal is open
   useEffect(() => {
     if (
       isModalOpen &&
@@ -289,23 +401,45 @@ export function MilestoneExperience() {
   // Dev Studio Callbacks
   const handleDevTriggerEvolution = useCallback(
     (nextEd: SculptureEdition, styleOverride: EvolutionStyleId | null) => {
-      setEvolutionSourceEdition(effectiveTargetEdition);
-      setOverrideTargetEdition(nextEd);
-      setEvolutionStyleOverride(styleOverride);
-      setEvolutionRunId((r) => r + 1);
+      unlockCinematicAudio();
+      const prev = effectiveActiveEdition;
+      setDevOverrideEdition(nextEd);
+      dispatchCommand("evolve", prev, nextEd, styleOverride);
     },
-    [effectiveTargetEdition]
+    [effectiveActiveEdition, dispatchCommand]
   );
 
-  const handleDevSnapEdition = useCallback((ed: SculptureEdition) => {
-    setOverrideTargetEdition(ed);
-    setEvolutionStyleOverride(null);
-  }, []);
+  const handleDevTestFullReplay = useCallback(() => {
+    if (isReplaySequenceRunning) return;
+    unlockCinematicAudio();
+    const targetEd = effectiveActiveEdition;
+    const prevEd =
+      calendarPreviousEdition.id === targetEd.id
+        ? INITIAL_FALLBACK_EDITION
+        : calendarPreviousEdition;
+    setIsReplaySequenceRunning(true);
+    dispatchCommand("replay-full", prevEd, targetEd);
+  }, [
+    isReplaySequenceRunning,
+    effectiveActiveEdition,
+    calendarPreviousEdition,
+    dispatchCommand,
+  ]);
+
+  const handleDevSnapEdition = useCallback(
+    (ed: SculptureEdition) => {
+      setIsReplaySequenceRunning(false);
+      setDevOverrideEdition(ed);
+      dispatchCommand("snap", ed, ed);
+    },
+    [dispatchCommand]
+  );
 
   const handleDevResetLive = useCallback(() => {
-    setOverrideTargetEdition(null);
-    setEvolutionStyleOverride(null);
-  }, []);
+    setIsReplaySequenceRunning(false);
+    setDevOverrideEdition(null);
+    dispatchCommand("snap", calendarTargetEdition, calendarTargetEdition);
+  }, [calendarTargetEdition, dispatchCommand]);
 
   const isCelebration = snapshot.mode === "celebration";
   const modalMilestone = lockedModalMilestone ?? snapshot.milestone;
@@ -319,17 +453,16 @@ export function MilestoneExperience() {
       data-milestone={snapshot.milestone.kind}
       className="scene-backdrop relative min-h-dvh w-full flex flex-col overflow-hidden select-none"
     >
-      {/* Interactive Full-Viewport 3D Kinetic Centerpiece */}
+      {/* Interactive Full-Viewport 3D Kinetic Sculpture with Rigid-Body Physics */}
       <IntertwinedRingsScene
         mode={snapshot.mode}
-        targetEdition={effectiveTargetEdition}
-        sourceEdition={effectiveSourceEdition}
-        evolutionRunId={evolutionRunId}
-        evolutionStyleOverride={evolutionStyleOverride}
+        activeEdition={effectiveActiveEdition}
+        sequenceCommand={sequenceCommand}
         isCelebratingModalOpen={isModalOpen}
+        onSequenceComplete={handleSequenceComplete}
       />
 
-      {/* Minimalist Upper-Left Wordmark (pointer-events-none so 3D drag works unobstructed everywhere) */}
+      {/* Minimalist Upper-Left Wordmark */}
       <header className="pointer-events-none relative z-10 w-full px-7 pt-7 sm:px-12 sm:pt-10 flex items-center justify-between animate-scene-entrance">
         <h1
           ref={wordmarkRef}
@@ -343,7 +476,11 @@ export function MilestoneExperience() {
       {/* Centered Floating Countdown & Translucent Celebrate CTA */}
       <main
         className={`pointer-events-none relative z-10 flex-1 flex flex-col items-center justify-center px-6 pb-12 sm:pb-16 transition-opacity duration-700 ${
-          isHydrated ? "opacity-100 animate-scene-entrance" : "opacity-0"
+          !isHydrated
+            ? "opacity-0"
+            : isReplaySequenceRunning
+              ? "opacity-20"
+              : "opacity-100 animate-scene-entrance"
         }`}
       >
         <div className="flex flex-col items-center mt-6 sm:mt-8">
@@ -353,12 +490,17 @@ export function MilestoneExperience() {
             countdown={snapshot.countdown}
           />
 
-          <div className="pointer-events-auto mt-9 sm:mt-12">
+          <div
+            className={`${
+              isReplaySequenceRunning ? "pointer-events-none" : "pointer-events-auto"
+            } mt-9 sm:mt-12`}
+          >
             <CelebrateCrownButton
               ref={celebrateButtonRef}
               isUnlocked={snapshot.isCelebrateUnlocked}
+              isSequenceBusy={isReplaySequenceRunning}
               hasPlayedThisSession={hasPlayedCurrentMilestone}
-              onActivate={handleOpenCelebration}
+              onActivate={handleCelebrateButtonClick}
             />
           </div>
         </div>
@@ -367,22 +509,24 @@ export function MilestoneExperience() {
       {/* Development-Only Preview Studio (Never rendered in production or normal view) */}
       {process.env.NODE_ENV !== "production" && isDevStudioOpen ? (
         <DevEditionStudio
-          activeEdition={effectiveTargetEdition}
+          activeEdition={effectiveActiveEdition}
+          isBusy={isReplaySequenceRunning}
           onTriggerEvolution={handleDevTriggerEvolution}
+          onTestFullReplay={handleDevTestFullReplay}
           onSnapEdition={handleDevSnapEdition}
           onResetToLiveCalendar={handleDevResetLive}
           onCloseStudio={() => setIsDevStudioOpen(false)}
         />
       ) : null}
 
-      {/* Modular Celebration Experience (Exclusively Triggered by Celebrate Button) */}
+      {/* Modular Celebration Experience (Celebrate Again inside triggers the full rewind + evolution replay!) */}
       <CelebrationModal
         isOpen={isModalOpen}
         milestone={modalMilestone}
         remainingCountdown={modalCountdown}
         isConcludingGracefully={isConcludingGracefully}
         replayCount={replayCount}
-        onReplay={handleReplayCelebration}
+        onReplay={startFullCelebrationReplay}
         onClose={handleCloseCelebration}
       />
     </div>

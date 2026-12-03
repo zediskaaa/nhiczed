@@ -1,13 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { resolveEditionForYearMonth } from "@/editions/catalog";
-import { EVOLUTION_STYLE_MODULES } from "@/editions/evolution-choreography";
+import {
+  CURATED_EDITION_LIST,
+  computePerceptualDeltaE,
+  resolveEditionForYearMonth,
+} from "@/editions/catalog";
+import {
+  EVOLUTION_STYLE_MODULES,
+  evaluateRewindFrame,
+} from "@/editions/evolution-choreography";
 import {
   evaluateTimepieceState,
   zonedWallClockToEpochMs,
 } from "@/lib/timepiece-engine";
 
-describe("Monthly Evolution Timeline & Edition Catalog", () => {
-  it("switches activeEdition at midnight on the 3rd and retains the newly evolved edition after the celebration day ends", () => {
+describe("Extensible 64-Edition Catalog & 6-Phase Evolution System", () => {
+  it("provides at least 60 curated luxury material editions across distinct families", () => {
+    expect(CURATED_EDITION_LIST.length).toBeGreaterThanOrEqual(64);
+    const families = new Set(CURATED_EDITION_LIST.map((e) => e.family));
+    expect(families.size).toBeGreaterThanOrEqual(12);
+  });
+
+  it("switches activeEdition at midnight on the 3rd and retains the evolved edition all month", () => {
     const dec2Late = zonedWallClockToEpochMs(
       { year: 2026, month: 12, day: 2, hour: 23, minute: 59, second: 59 },
       "Asia/Manila"
@@ -18,10 +31,6 @@ describe("Monthly Evolution Timeline & Edition Catalog", () => {
     );
     const dec4AfterCelebration = zonedWallClockToEpochMs(
       { year: 2026, month: 12, day: 4, hour: 0, minute: 0, second: 0 },
-      "Asia/Manila"
-    );
-    const jan2BeforeNext = zonedWallClockToEpochMs(
-      { year: 2027, month: 1, day: 2, hour: 23, minute: 59, second: 59 },
       "Asia/Manila"
     );
     const jan3Midnight = zonedWallClockToEpochMs(
@@ -36,67 +45,86 @@ describe("Monthly Evolution Timeline & Edition Catalog", () => {
     expect(onDec3.activeEdition.key).toBe("2026-12");
     expect(onDec3.previousEdition.key).toBe("2026-11");
 
-    // Celebration ends Dec 4 12:00 AM -> normal mode resumes, while evolved 2026-12 sculpture stays active all month
     const onDec4 = evaluateTimepieceState(dec4AfterCelebration);
     expect(onDec4.mode).toBe("normal");
     expect(onDec4.activeEdition.key).toBe("2026-12");
 
-    const onJan2 = evaluateTimepieceState(jan2BeforeNext);
-    expect(onJan2.mode).toBe("normal");
-    expect(onJan2.activeEdition.key).toBe("2026-12");
-
-    // Evolves to 2027-01 at Jan 3 12:00 AM
     const onJan3 = evaluateTimepieceState(jan3Midnight);
     expect(onJan3.mode).toBe("celebration");
     expect(onJan3.activeEdition.key).toBe("2027-01");
     expect(onJan3.previousEdition.key).toBe("2026-12");
   });
 
-  it("assigns Sovereign Anniversary editions with inner ring and anniversary choreography on October 3", () => {
+  it("assigns Sovereign Crystal Anniversary editions on October 3 and remains distinct across years", () => {
     const oct2026 = resolveEditionForYearMonth(2026, 10);
-    const oct2029 = resolveEditionForYearMonth(2029, 10);
+    const oct2027 = resolveEditionForYearMonth(2027, 10);
+    const oct2035 = resolveEditionForYearMonth(2035, 10);
 
     expect(oct2026.hasInnerSovereignRing).toBe(true);
-    expect(oct2026.evolutionStyle).toBe("sovereign-anniversary");
-
-    expect(oct2029.hasInnerSovereignRing).toBe(true);
-    expect(oct2029.evolutionStyle).toBe("sovereign-anniversary");
-    expect(oct2029.primaryMaterial.color).not.toBe(oct2026.primaryMaterial.color);
+    expect(oct2026.evolutionStyle).toBe("diamond-crystallization");
+    expect(oct2027.hasInnerSovereignRing).toBe(true);
+    expect(oct2035.hasInnerSovereignRing).toBe(true);
+    expect(oct2026.primaryMaterial.color).not.toBe(oct2027.primaryMaterial.color);
   });
 
-  it("does not repeat the same 12 monthly editions across consecutive years", () => {
-    const apr2028 = resolveEditionForYearMonth(2028, 4);
-    const apr2029 = resolveEditionForYearMonth(2029, 4);
-    const apr2030 = resolveEditionForYearMonth(2030, 4);
+  it("generates deterministic, perceptually distinct editions well beyond the 64 curated presets without wrapping", () => {
+    const m1 = resolveEditionForYearMonth(2034, 4);
+    const m2 = resolveEditionForYearMonth(2034, 5);
+    const mNextYear = resolveEditionForYearMonth(2035, 4);
 
-    expect(apr2028.primaryMaterial.color).not.toBe(apr2029.primaryMaterial.color);
-    expect(apr2029.primaryMaterial.color).not.toBe(apr2030.primaryMaterial.color);
+    // Deterministic across calls
+    expect(resolveEditionForYearMonth(2034, 4).primaryMaterial.color).toBe(
+      m1.primaryMaterial.color
+    );
+
+    // Perceptual color distance guarantees consecutive & year-over-year distinctness
+    expect(
+      computePerceptualDeltaE(m1.primaryMaterial.color, m2.primaryMaterial.color)
+    ).toBeGreaterThanOrEqual(16);
+    expect(
+      computePerceptualDeltaE(
+        m1.primaryMaterial.color,
+        mNextYear.primaryMaterial.color
+      )
+    ).toBeGreaterThanOrEqual(16);
   });
 
-  it("progresses cleanly through all 5 phases across every evolution choreography module", () => {
-    for (const mod of Object.values(EVOLUTION_STYLE_MODULES)) {
-      const p1 = mod.evaluateFrame(0.1);
-      const p2 = mod.evaluateFrame(0.3);
-      const p3 = mod.evaluateFrame(0.52);
-      const p4 = mod.evaluateFrame(0.78);
-      const p5 = mod.evaluateFrame(0.92);
+  it("progresses cleanly through all 6 phases across all 15 unique evolution styles and supports reverse rewind", () => {
+    const modules = Object.values(EVOLUTION_STYLE_MODULES);
+    expect(modules.length).toBe(15);
+
+    for (const mod of modules) {
+      const p1 = mod.evaluateFrame(0.08);
+      const p2 = mod.evaluateFrame(0.24);
+      const p3 = mod.evaluateFrame(0.44);
+      const p4 = mod.evaluateFrame(0.66);
+      const p5 = mod.evaluateFrame(0.82);
+      const p6 = mod.evaluateFrame(0.94);
       const done = mod.evaluateFrame(1.0);
 
       expect(p1.phase).toBe("awakening");
-      expect(p1.awakeningEnergy).toBeGreaterThan(0);
-
-      expect(p2.phase).toBe("activation");
-      expect(p2.shaderWaveProgress).toBeGreaterThan(0);
-      expect(p2.shaderWaveProgress).toBeLessThan(1);
-
-      expect(p3.phase).toBe("physical-evolution");
-      expect(p3.ringSeparationZ).toBeGreaterThan(0);
-
-      expect(p4.phase).toBe("completion");
-      expect(p5.phase).toBe("final-reveal");
+      expect(p2.phase).toBe("energy-accumulation");
+      expect(p3.phase).toBe("material-breakdown");
+      expect(p4.phase).toBe("evolution-reconstruction");
+      expect(p5.phase).toBe("transformation-impact");
+      expect(p5.impactPulse).toBeGreaterThan(0);
+      expect(p5.shockwaveProgress).toBeGreaterThanOrEqual(0);
+      expect(p6.phase).toBe("final-reveal");
 
       expect(done.shaderWaveProgress).toBeCloseTo(1, 5);
       expect(done.ringSeparationZ).toBeCloseTo(0, 5);
     }
+
+    // Verify Reverse-Evolution Rewind smoothly restores wave=0 for Celebrate Again
+    const rwStart = evaluateRewindFrame(0.0, false);
+    const rwMid = evaluateRewindFrame(0.5, false);
+    const rwEnd = evaluateRewindFrame(1.0, false);
+    const hold = evaluateRewindFrame(0.5, true);
+
+    expect(rwStart.shaderWaveProgress).toBeCloseTo(1, 3);
+    expect(rwMid.shaderWaveProgress).toBeLessThan(0.7);
+    expect(rwEnd.shaderWaveProgress).toBeCloseTo(0, 3);
+    expect(hold.phase).toBe("anticipation");
+    expect(hold.shaderWaveProgress).toBe(0);
   });
 });

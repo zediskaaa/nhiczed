@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import { EVOLUTION_STYLE_MODULES } from "@/editions/evolution-choreography";
+import {
+  DEFAULT_RING_SPEC,
+  InterlockedSculpturePhysics,
+} from "@/lib/sculpture-physics";
+
+describe("Interlocked Hollow-Ring Rigid-Body Physics Engine", () => {
+  it("maintains strict positive surface clearance (ZERO penetration) across continuous ambient motion", () => {
+    const physics = new InterlockedSculpturePhysics(DEFAULT_RING_SPEC);
+    let minClearanceObserved = Number.POSITIVE_INFINITY;
+
+    for (let i = 0; i < 600; i++) {
+      const out = physics.step({
+        dt: 1 / 60,
+        state: "ambient",
+        ambientPhase: i * (1 / 60),
+        orbitSpeed: 0.19,
+        yawAmplitude: 0.64,
+        pitchAmplitude: 0.27,
+        independentPulseSpeed: 0.38,
+        floatAmplitude: 0.13,
+        motionScale: 1,
+        pointerX: Math.sin(i * 0.05),
+        pointerY: Math.cos(i * 0.03),
+        cinematicGroupYaw: 0,
+        cinematicGroupPitch: 0,
+        cinematicRingSpreadZ: 0,
+        cinematicRingTiltDelta: 0,
+      });
+      if (out.minSurfaceClearance < minClearanceObserved) {
+        minClearanceObserved = out.minSurfaceClearance;
+      }
+    }
+
+    // Strict zero-penetration invariant across all 36x36 solid capsule pairs
+    expect(minClearanceObserved).toBeGreaterThan(0.03);
+  });
+
+  it("remains smooth and vibration-free under extreme rapid dragging, direction reversals, and rotational boundaries", () => {
+    const physics = new InterlockedSculpturePhysics(DEFAULT_RING_SPEC);
+    physics.beginGrab();
+
+    // Aggressively drag far past rotational limits and rapidly reverse direction
+    const deltas = [
+      300, 300, 300, 300, 300, 300, // Push hard into positive boundary
+      -10, 10, -10, 10,             // Micro oscillation at limit
+      -450, -450, -450, -450,       // Violent reversal into negative boundary
+      200, -200, 200, -200,         // Rapid back-and-forth
+    ];
+
+    let minClearanceObserved = Number.POSITIVE_INFINITY;
+    let prevAngleStep = 0;
+    let maxAngularJump = 0;
+    const prevQuat = physics
+      .step({
+        dt: 1 / 60,
+        state: "grabbed",
+        ambientPhase: 0,
+        orbitSpeed: 0.17,
+        yawAmplitude: 0.56,
+        pitchAmplitude: 0.24,
+        independentPulseSpeed: 0.34,
+        floatAmplitude: 0.11,
+        motionScale: 1,
+        pointerX: 0,
+        pointerY: 0,
+        cinematicGroupYaw: 0,
+        cinematicGroupPitch: 0,
+        cinematicRingSpreadZ: 0,
+        cinematicRingTiltDelta: 0,
+      })
+      .groupQuaternion.clone();
+
+    for (let i = 0; i < deltas.length; i++) {
+      physics.applyDragDelta(deltas[i], deltas[i] * 0.5, 1 / 60);
+      const out = physics.step({
+        dt: 1 / 60,
+        state: "dragging",
+        ambientPhase: i * (1 / 60),
+        orbitSpeed: 0.17,
+        yawAmplitude: 0.56,
+        pitchAmplitude: 0.24,
+        independentPulseSpeed: 0.34,
+        floatAmplitude: 0.11,
+        motionScale: 1,
+        pointerX: 0,
+        pointerY: 0,
+        cinematicGroupYaw: 0,
+        cinematicGroupPitch: 0,
+        cinematicRingSpreadZ: 0,
+        cinematicRingTiltDelta: 0,
+      });
+
+      minClearanceObserved = Math.min(minClearanceObserved, out.minSurfaceClearance);
+      const stepAngle = prevQuat.angleTo(out.groupQuaternion);
+      maxAngularJump = Math.max(maxAngularJump, stepAngle);
+      prevAngleStep = stepAngle;
+      prevQuat.copy(out.groupQuaternion);
+    }
+
+    // Release and verify smooth, monotonic damping without shaking
+    physics.releaseGrab();
+    for (let i = 0; i < 180; i++) {
+      const out = physics.step({
+        dt: 1 / 60,
+        state: "released",
+        ambientPhase: 0,
+        orbitSpeed: 0.17,
+        yawAmplitude: 0.56,
+        pitchAmplitude: 0.24,
+        independentPulseSpeed: 0.34,
+        floatAmplitude: 0.11,
+        motionScale: 1,
+        pointerX: 0,
+        pointerY: 0,
+        cinematicGroupYaw: 0,
+        cinematicGroupPitch: 0,
+        cinematicRingSpreadZ: 0,
+        cinematicRingTiltDelta: 0,
+      });
+      minClearanceObserved = Math.min(minClearanceObserved, out.minSurfaceClearance);
+    }
+
+    expect(minClearanceObserved).toBeGreaterThan(0.03);
+    expect(maxAngularJump).toBeLessThan(0.5);
+    expect(prevAngleStep).toBeGreaterThanOrEqual(0);
+  });
+
+  it("maintains strict positive clearance across all 15 cinematic evolution styles", () => {
+    for (const styleMod of Object.values(EVOLUTION_STYLE_MODULES)) {
+      const physics = new InterlockedSculpturePhysics(DEFAULT_RING_SPEC);
+      let minClearance = Number.POSITIVE_INFINITY;
+
+      for (let i = 0; i <= 120; i++) {
+        const frame = styleMod.evaluateFrame(i / 120);
+        const out = physics.step({
+          dt: 1 / 60,
+          state: "evolving",
+          ambientPhase: 0,
+          orbitSpeed: 0.18,
+          yawAmplitude: 0.6,
+          pitchAmplitude: 0.24,
+          independentPulseSpeed: 0.34,
+          floatAmplitude: 0.11,
+          motionScale: 1,
+          pointerX: 0,
+          pointerY: 0,
+          cinematicGroupYaw: frame.extraGroupYaw,
+          cinematicGroupPitch: frame.extraGroupPitch,
+          cinematicRingSpreadZ: frame.ringSeparationZ,
+          cinematicRingTiltDelta: frame.ringTiltDelta,
+        });
+        minClearance = Math.min(minClearance, out.minSurfaceClearance);
+      }
+
+      expect(minClearance).toBeGreaterThan(0.03);
+    }
+  });
+});

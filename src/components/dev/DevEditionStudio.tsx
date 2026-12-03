@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import {
+  CURATED_EDITION_LIST,
   EXPLICIT_MILESTONE_EDITIONS,
   MATERIAL_EDITION_PRESETS,
 } from "@/editions/catalog";
@@ -10,28 +11,31 @@ import type { EvolutionStyleId, SculptureEdition } from "@/editions/types";
 
 interface DevEditionStudioProps {
   activeEdition: SculptureEdition;
+  isBusy: boolean;
   onTriggerEvolution: (
     nextEdition: SculptureEdition,
     styleOverride: EvolutionStyleId | null
   ) => void;
+  onTestFullReplay: () => void;
   onSnapEdition: (edition: SculptureEdition) => void;
   onResetToLiveCalendar: () => void;
   onCloseStudio: () => void;
 }
 
-const PRESET_LIST = Object.values(MATERIAL_EDITION_PRESETS);
 const MILESTONE_LIST = Object.values(EXPLICIT_MILESTONE_EDITIONS);
 const STYLE_LIST = Object.values(EVOLUTION_STYLE_MODULES);
 
 export function DevEditionStudio({
   activeEdition,
+  isBusy,
   onTriggerEvolution,
+  onTestFullReplay,
   onSnapEdition,
   onResetToLiveCalendar,
   onCloseStudio,
 }: DevEditionStudioProps) {
   const [selectedEditionId, setSelectedEditionId] = useState<string>(
-    "anniversary-diamond-crystal"
+    "diamond-crystal"
   );
   const [selectedStyle, setSelectedStyle] = useState<string>("auto");
 
@@ -53,11 +57,11 @@ export function DevEditionStudio({
   return (
     <aside
       aria-label="Development Edition & Evolution Preview Studio"
-      className="pointer-events-auto fixed bottom-5 right-5 z-40 w-[320px] max-w-[calc(100vw-2.5rem)] rounded-2xl border border-white/15 bg-[#0D1014]/92 backdrop-blur-xl p-4 text-xs text-[#C6CDD2] shadow-[0_24px_60px_rgba(0,0,0,0.75)]"
+      className="pointer-events-auto fixed bottom-5 right-5 z-40 w-[336px] max-w-[calc(100vw-2.5rem)] rounded-2xl border border-white/15 bg-[#0D1014]/94 backdrop-blur-xl p-4 text-xs text-[#C6CDD2] shadow-[0_24px_60px_rgba(0,0,0,0.78)]"
     >
       <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-white/10">
         <span className="text-[10px] font-medium uppercase tracking-[0.22em] text-[#F0F2F4]">
-          Dev Sculpture Studio
+          Dev Studio ({CURATED_EDITION_LIST.length} Editions · {STYLE_LIST.length} Styles)
         </span>
         <button
           type="button"
@@ -75,21 +79,21 @@ export function DevEditionStudio({
       <div className="space-y-2.5">
         <label className="block">
           <span className="block text-[10px] uppercase tracking-[0.18em] text-[#8B969C] mb-1">
-            Target Edition
+            Target Material Edition
           </span>
           <select
             value={selectedEditionId}
             onChange={(e) => setSelectedEditionId(e.target.value)}
             className="w-full rounded-lg border border-white/15 bg-[#14181C] px-2.5 py-2 text-xs text-[#F0F2F4] outline-none"
           >
-            <optgroup label="Material Archetypes">
-              {PRESET_LIST.map((ed) => (
+            <optgroup label={`64 Curated Material Editions`}>
+              {CURATED_EDITION_LIST.map((ed) => (
                 <option key={ed.id} value={ed.id}>
-                  {ed.name}
+                  [{ed.family}] {ed.name}
                 </option>
               ))}
             </optgroup>
-            <optgroup label="Scheduled Milestones (YYYY-MM)">
+            <optgroup label="Explicit Milestones (YYYY-MM)">
               {MILESTONE_LIST.map((ed) => (
                 <option key={ed.id} value={ed.id}>
                   {ed.name}
@@ -101,14 +105,14 @@ export function DevEditionStudio({
 
         <label className="block">
           <span className="block text-[10px] uppercase tracking-[0.18em] text-[#8B969C] mb-1">
-            Evolution Choreography
+            6-Phase Evolution Style
           </span>
           <select
             value={selectedStyle}
             onChange={(e) => setSelectedStyle(e.target.value)}
             className="w-full rounded-lg border border-white/15 bg-[#14181C] px-2.5 py-2 text-xs text-[#F0F2F4] outline-none"
           >
-            <option value="auto">Edition Default Style</option>
+            <option value="auto">Edition Assigned Style</option>
             {STYLE_LIST.map((st) => (
               <option key={st.id} value={st.id}>
                 {st.label}
@@ -120,10 +124,20 @@ export function DevEditionStudio({
         <div className="grid grid-cols-2 gap-2 pt-1.5">
           <button
             type="button"
+            disabled={isBusy}
             onClick={handlePlayEvolution}
-            className="col-span-2 h-9 rounded-lg border border-white/25 bg-white/10 hover:bg-white/16 text-[#F0F2F4] text-xs font-normal tracking-[0.04em] transition-colors cursor-pointer"
+            className="col-span-2 h-9 rounded-lg border border-white/25 bg-white/10 hover:bg-white/16 disabled:opacity-45 text-[#F0F2F4] text-xs font-normal tracking-[0.04em] transition-colors cursor-pointer"
           >
-            Play 5-Phase Evolution
+            Play 6-Phase Evolution
+          </button>
+
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={onTestFullReplay}
+            className="col-span-2 h-8 rounded-lg border border-white/18 bg-white/5 hover:bg-white/10 disabled:opacity-45 text-[#C6CDD2] text-[11px] transition-colors cursor-pointer"
+          >
+            Test Full Celebrate Again Rewind → Evolve
           </button>
 
           <button

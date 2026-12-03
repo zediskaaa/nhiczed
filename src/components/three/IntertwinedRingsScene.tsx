@@ -5,32 +5,46 @@ import * as THREE from "three";
 import {
   EVOLUTION_STYLE_MODULES,
   IDLE_EVOLUTION_FRAME,
+  evaluateRewindFrame,
+  type EvolutionFrameKinematics,
 } from "@/editions/evolution-choreography";
 import { createEvolvablePBRMaterial } from "@/editions/pbr-evolution-shader";
 import type { EvolutionStyleId, SculptureEdition } from "@/editions/types";
+import { playTransformationImpactChime } from "@/lib/cinematic-audio";
+import {
+  DEFAULT_RING_SPEC,
+  InterlockedSculpturePhysics,
+  evalSquircleSpinePoint,
+  type SculptureInteractionState,
+} from "@/lib/sculpture-physics";
 import type { CountdownMode } from "@/lib/timepiece-engine";
+
+export interface SculptureSequenceCommand {
+  id: number;
+  kind: "evolve" | "replay-full" | "snap";
+  fromEdition: SculptureEdition;
+  toEdition: SculptureEdition;
+  styleOverride?: EvolutionStyleId | null;
+}
 
 export interface IntertwinedRingsSceneProps {
   mode: CountdownMode;
-  targetEdition: SculptureEdition;
-  sourceEdition: SculptureEdition;
-  /** Incrementing > 0 triggers the 5-phase evolution from `sourceEdition` -> `targetEdition`. */
-  evolutionRunId: number;
-  /** Optional dev-studio override to test a specific evolution style on any edition. */
-  evolutionStyleOverride?: EvolutionStyleId | null;
+  activeEdition: SculptureEdition;
+  sequenceCommand: SculptureSequenceCommand | null;
   isCelebratingModalOpen: boolean;
-  onEvolutionComplete?: (completedEditionId: string) => void;
+  onSequenceComplete?: (commandId: number, kind: SculptureSequenceCommand["kind"]) => void;
 }
 
 /**
- * Generates a procedural C∞-smooth sculptural rounded-squircle ribbon BufferGeometry.
+ * Generates a C∞-smooth sculptural rounded-squircle ribbon BufferGeometry matching
+ * DEFAULT_RING_SPEC dimensions so visual mesh and solid capsule colliders stay synchronized.
  */
 function createTitaniumRibbonGeometry(
-  majorRadius = 2.92,
-  minorRadius = 1.76,
-  halfWidth = 0.245,
-  halfDepth = 0.13,
-  cantAngleRad = 0.38,
+  majorRadius = DEFAULT_RING_SPEC.majorRadius,
+  minorRadius = DEFAULT_RING_SPEC.minorRadius,
+  halfWidth = 0.235,
+  halfDepth = 0.125,
+  cantAngleRad = 0.36,
   curveSegments = 240,
   profileSegments = 36
 ): THREE.BufferGeometry {
@@ -47,14 +61,6 @@ function createTitaniumRibbonGeometry(
   const cosCant = Math.cos(cantAngleRad);
   const sinCant = Math.sin(cantAngleRad);
 
-  const evalSpine = (t: number, out: THREE.Vector3) => {
-    const ct = Math.cos(t);
-    const st = Math.sin(t);
-    const x = majorRadius * ct * (1 + 0.105 * st * st);
-    const y = minorRadius * st * (1 + 0.105 * ct * ct);
-    out.set(x, y, 0);
-  };
-
   const pPrev = new THREE.Vector3();
   const pCurr = new THREE.Vector3();
   const pNext = new THREE.Vector3();
@@ -70,9 +76,9 @@ function createTitaniumRibbonGeometry(
     const uRatio = i / curveSegments;
     const t = uRatio * Math.PI * 2;
 
-    evalSpine(t, pCurr);
-    evalSpine(t - eps, pPrev);
-    evalSpine(t + eps, pNext);
+    evalSquircleSpinePoint(t, majorRadius, minorRadius, pCurr);
+    evalSquircleSpinePoint(t - eps, majorRadius, minorRadius, pPrev);
+    evalSquircleSpinePoint(t + eps, majorRadius, minorRadius, pNext);
 
     tangent.subVectors(pNext, pPrev).normalize();
     normal2D.set(tangent.y, -tangent.x, 0).normalize();
@@ -92,8 +98,8 @@ function createTitaniumRibbonGeometry(
       const cp = Math.cos(phi);
       const sp = Math.sin(phi);
 
-      const localW = halfWidth * cp * (1 + 0.16 * sp * sp);
-      const localD = halfDepth * sp * (1 + 0.16 * cp * cp);
+      const localW = halfWidth * cp * (1 + 0.15 * sp * sp);
+      const localD = halfDepth * sp * (1 + 0.15 * cp * cp);
 
       const idx = i * rows + j;
       const pIdx = idx * 3;
@@ -125,7 +131,7 @@ function createTitaniumRibbonGeometry(
   geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
   geometry.computeVertexNormals();
 
-  // Weld seam normals so reflections never break across the loop closure
+  // Weld periodic seam normals so reflections wrap seamlessly around the full loop
   const normalAttr = geometry.getAttribute("normal") as THREE.BufferAttribute;
   const nA = new THREE.Vector3();
   const nB = new THREE.Vector3();
@@ -165,7 +171,6 @@ function createBrushedTitaniumTexture(): THREE.CanvasTexture {
   if (ctx) {
     ctx.fillStyle = "#808080";
     ctx.fillRect(0, 0, width, height);
-
     let seed = 4219;
     const nextRand = () => {
       seed = (seed * 16807) % 2147483647;
@@ -211,9 +216,37 @@ function createContactShadowTexture(): THREE.CanvasTexture {
       size / 2,
       size * 0.5
     );
-    grad.addColorStop(0, "rgba(0, 0, 0, 0.68)");
+    grad.addColorStop(0, "rgba(0, 0, 0, 0.72)");
     grad.addColorStop(0.45, "rgba(0, 0, 0, 0.3)");
     grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createSoftSparkTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+
+  if (ctx) {
+    const grad = ctx.createRadialGradient(
+      size / 2,
+      size / 2,
+      1,
+      size / 2,
+      size / 2,
+      size / 2
+    );
+    grad.addColorStop(0, "rgba(255, 255, 255, 1)");
+    grad.addColorStop(0.35, "rgba(235, 242, 248, 0.65)");
+    grad.addColorStop(1, "rgba(255, 255, 255, 0)");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
   }
@@ -254,12 +287,12 @@ function createStudioEnvironmentMap(
     disposables.push(geo, mat);
   };
 
-  // Multi-panel studio softbox rig for high-contrast sculptural metallic reflections
-  addLightPanel(15, 5.5, 0xf0f2f4, 2.45, [-3.8, 8.8, 6.2], [0, 0, 0]);
-  addLightPanel(5.5, 13.5, 0xc6cdd2, 1.95, [9.2, 1.8, 4.6], [0, 0, 0]);
-  addLightPanel(6.5, 11.5, 0x8b969c, 1.2, [-9.6, -1.6, 3.6], [0, 0, 0]);
-  addLightPanel(16, 8, 0x30383d, 0.68, [0, -8.8, 2.2], [0, 0, 0]);
-  addLightPanel(12, 4.5, 0xd8dfe4, 1.55, [0, 5.8, -8.2], [0, 0, 0]);
+  // Multi-panel studio softbox reflections for realistic metallic gradients
+  addLightPanel(15, 5.5, 0xf0f2f4, 2.55, [-3.8, 8.8, 6.2], [0, 0, 0]);
+  addLightPanel(5.5, 13.5, 0xc6cdd2, 2.0, [9.2, 1.8, 4.6], [0, 0, 0]);
+  addLightPanel(6.5, 11.5, 0x8b969c, 1.25, [-9.6, -1.6, 3.6], [0, 0, 0]);
+  addLightPanel(16, 8, 0x30383d, 0.72, [0, -8.8, 2.2], [0, 0, 0]);
+  addLightPanel(12, 4.5, 0xdce4ea, 1.62, [0, 5.8, -8.2], [0, 0, 0]);
 
   const renderTarget = pmrem.fromScene(envScene, 0.04);
   disposables.forEach((d) => d.dispose());
@@ -268,52 +301,85 @@ function createStudioEnvironmentMap(
   return renderTarget.texture;
 }
 
-function softClampAngle(angle: number, limit: number): number {
-  return Math.tanh(angle / limit) * limit;
+interface OrbitalParticleData {
+  count: number;
+  baseAngles: Float32Array;
+  ringFlags: Uint8Array;
+  radialOffsets: Float32Array;
+  phaseOffsets: Float32Array;
+  positions: Float32Array;
 }
+
+function createOrbitalParticleData(count: number): OrbitalParticleData {
+  const baseAngles = new Float32Array(count);
+  const ringFlags = new Uint8Array(count);
+  const radialOffsets = new Float32Array(count);
+  const phaseOffsets = new Float32Array(count);
+  const positions = new Float32Array(count * 3);
+
+  let seed = 9187;
+  const nextRand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  for (let i = 0; i < count; i++) {
+    baseAngles[i] = nextRand() * Math.PI * 2;
+    ringFlags[i] = i % 2;
+    radialOffsets[i] = 0.25 + nextRand() * 0.65;
+    phaseOffsets[i] = nextRand() * Math.PI * 2;
+  }
+
+  return {
+    count,
+    baseAngles,
+    ringFlags,
+    radialOffsets,
+    phaseOffsets,
+    positions,
+  };
+}
+
+const REWIND_DURATION_MS = 2300;
+const ANTICIPATION_HOLD_MS = 780;
 
 export function IntertwinedRingsScene({
   mode,
-  targetEdition,
-  sourceEdition,
-  evolutionRunId,
-  evolutionStyleOverride = null,
+  activeEdition,
+  sequenceCommand,
   isCelebratingModalOpen,
-  onEvolutionComplete,
+  onSequenceComplete,
 }: IntertwinedRingsSceneProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const glowLayerRef = useRef<HTMLDivElement>(null);
+  const dimOverlayRef = useRef<HTMLDivElement>(null);
   const [webglFailed, setWebglFailed] = useState(false);
-  const [isDraggingCursor, setIsDraggingCursor] = useState(false);
+  const [cursorMode, setCursorMode] = useState<"grab" | "grabbing" | "default">(
+    "grab"
+  );
 
   const livePropsRef = useRef({
     mode,
-    targetEdition,
-    sourceEdition,
-    evolutionRunId,
-    evolutionStyleOverride,
+    activeEdition,
+    sequenceCommand,
     isCelebratingModalOpen,
-    onEvolutionComplete,
+    onSequenceComplete,
   });
 
   useEffect(() => {
     livePropsRef.current = {
       mode,
-      targetEdition,
-      sourceEdition,
-      evolutionRunId,
-      evolutionStyleOverride,
+      activeEdition,
+      sequenceCommand,
       isCelebratingModalOpen,
-      onEvolutionComplete,
+      onSequenceComplete,
     };
   }, [
     mode,
-    targetEdition,
-    sourceEdition,
-    evolutionRunId,
-    evolutionStyleOverride,
+    activeEdition,
+    sequenceCommand,
     isCelebratingModalOpen,
-    onEvolutionComplete,
+    onSequenceComplete,
   ]);
 
   useEffect(() => {
@@ -342,9 +408,9 @@ export function IntertwinedRingsScene({
     );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = targetEdition.lighting.exposure;
+    renderer.toneMappingExposure = livePropsRef.current.activeEdition.lighting.exposure;
 
-    // Enable real soft self-shadowing between interlocked rings BEFORE setting mesh shadow flags
+    // Enable soft self-shadowing before attaching shadow flags to meshes & lights
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -352,7 +418,7 @@ export function IntertwinedRingsScene({
     canvas.setAttribute("role", "img");
     canvas.setAttribute(
       "aria-label",
-      `Interactive 3D intertwined sculpture — ${targetEdition.name}`
+      `Interactive 3D intertwined sculpture — ${livePropsRef.current.activeEdition.name}`
     );
     canvas.className = "block w-full h-full touch-none";
     container.appendChild(canvas);
@@ -366,135 +432,159 @@ export function IntertwinedRingsScene({
     camera.position.set(0, 0, baseCameraZ);
     camera.lookAt(0, 0, 0);
 
-    // Primary & Secondary Sculptural Geometries + Sovereign Inner Anniversary Ring Geometry
+    // Sculptural geometries synchronized with DEFAULT_RING_SPEC
     const ribbonGeometry = createTitaniumRibbonGeometry(
-      2.92,
-      1.76,
-      0.245,
-      0.13,
-      0.38,
+      DEFAULT_RING_SPEC.majorRadius,
+      DEFAULT_RING_SPEC.minorRadius,
+      0.235,
+      0.125,
+      0.36,
       isLowPowerDevice ? 180 : 240,
       isLowPowerDevice ? 28 : 36
     );
     const innerHaloGeometry = createTitaniumRibbonGeometry(
-      1.72,
-      1.72,
-      0.075,
-      0.058,
+      1.26,
+      1.26,
+      0.072,
+      0.056,
       0.52,
-      isLowPowerDevice ? 144 : 192,
+      isLowPowerDevice ? 140 : 192,
       24
     );
 
     const brushedTexture = createBrushedTitaniumTexture();
     const shadowTexture = createContactShadowTexture();
+    const sparkTexture = createSoftSparkTexture();
 
-    const initialEdition = livePropsRef.current.targetEdition;
-
+    const initialEd = livePropsRef.current.activeEdition;
     const handleA = createEvolvablePBRMaterial(
-      initialEdition.primaryMaterial,
+      initialEd.primaryMaterial,
       brushedTexture
     );
     const handleB = createEvolvablePBRMaterial(
-      initialEdition.secondaryMaterial,
+      initialEd.secondaryMaterial,
       brushedTexture
     );
     const handleInner = createEvolvablePBRMaterial(
-      initialEdition.innerRingMaterial ?? initialEdition.primaryMaterial,
+      initialEd.innerRingMaterial ?? initialEd.primaryMaterial,
       brushedTexture
     );
 
     const sculptureGroup = new THREE.Group();
     scene.add(sculptureGroup);
 
-    // Ring A (`\` diagonal, Over at Top, Under at Bottom)
-    const ringAPivot = new THREE.Group();
     const ringAMesh = new THREE.Mesh(ribbonGeometry, handleA.material);
     ringAMesh.castShadow = true;
     ringAMesh.receiveShadow = true;
-    ringAMesh.rotation.z = THREE.MathUtils.degToRad(-35.5);
-    ringAPivot.rotation.x = THREE.MathUtils.degToRad(16.8);
-    ringAPivot.rotation.y = THREE.MathUtils.degToRad(-5.5);
-    ringAPivot.add(ringAMesh);
 
-    // Ring B (`/` diagonal, Under at Top, Over at Bottom)
-    const ringBPivot = new THREE.Group();
     const ringBMesh = new THREE.Mesh(ribbonGeometry, handleB.material);
     ringBMesh.castShadow = true;
     ringBMesh.receiveShadow = true;
-    ringBMesh.rotation.z = THREE.MathUtils.degToRad(35.5);
-    ringBPivot.rotation.x = THREE.MathUtils.degToRad(-16.8);
-    ringBPivot.rotation.y = THREE.MathUtils.degToRad(5.5);
-    ringBPivot.add(ringBMesh);
 
-    // Sovereign 3rd Inner Filigree Ring (for October 3 Anniversary & Crystal editions)
     const innerRingPivot = new THREE.Group();
     const innerRingMesh = new THREE.Mesh(innerHaloGeometry, handleInner.material);
     innerRingMesh.castShadow = true;
     innerRingMesh.receiveShadow = true;
-    innerRingPivot.visible = initialEdition.hasInnerSovereignRing;
-    innerRingPivot.scale.setScalar(initialEdition.hasInnerSovereignRing ? 1 : 0.001);
+    innerRingPivot.visible = initialEd.hasInnerSovereignRing;
+    innerRingPivot.scale.setScalar(initialEd.hasInnerSovereignRing ? 1 : 0.001);
     innerRingPivot.add(innerRingMesh);
 
-    sculptureGroup.add(ringAPivot);
-    sculptureGroup.add(ringBPivot);
+    sculptureGroup.add(ringAMesh);
+    sculptureGroup.add(ringBMesh);
     sculptureGroup.add(innerRingPivot);
 
-    // Grounded Contact Shadows that respond dynamically to sculpture levitation & yaw
+    // Orbital Metallic Embers / Crystalline Shards (strictly localized around ring curvature during evolution)
+    const particleCount = isLowPowerDevice ? 140 : 260;
+    const particleData = createOrbitalParticleData(particleCount);
+    const particleGeo = new THREE.BufferGeometry();
+    particleGeo.setAttribute(
+      "position",
+      new THREE.BufferAttribute(particleData.positions, 3)
+    );
+    const particleMat = new THREE.PointsMaterial({
+      color: new THREE.Color(initialEd.evolutionEdgeColor),
+      map: sparkTexture,
+      size: 0.11,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const particlePoints = new THREE.Points(particleGeo, particleMat);
+    sculptureGroup.add(particlePoints);
+
+    // Phase 5 Refined Expanding 3D Energy Shockwave Ring
+    const shockwaveGeo = new THREE.RingGeometry(1.9, 2.02, 96);
+    const shockwaveMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(initialEd.impactColor),
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const shockwaveMesh = new THREE.Mesh(shockwaveGeo, shockwaveMat);
+    shockwaveMesh.visible = false;
+    scene.add(shockwaveMesh);
+
+    // Grounded Contact Shadows beneath the sculpture
     const shadowGeo = new THREE.PlaneGeometry(3.9, 0.95);
     const shadowMat = new THREE.MeshBasicMaterial({
       map: shadowTexture,
       transparent: true,
-      opacity: initialEdition.atmosphere.shadowOpacity,
+      opacity: initialEd.atmosphere.shadowOpacity,
       depthWrite: false,
     });
     const leftShadow = new THREE.Mesh(shadowGeo, shadowMat);
-    leftShadow.position.set(-1.46, -2.52, -0.4);
+    leftShadow.position.set(-1.46, -2.54, -0.4);
     const rightShadow = new THREE.Mesh(shadowGeo, shadowMat);
-    rightShadow.position.set(1.46, -2.52, -0.4);
+    rightShadow.position.set(1.46, -2.54, -0.4);
     scene.add(leftShadow);
     scene.add(rightShadow);
 
-    // Studio Lighting Rig with Shadow-Casting Key Light
+    // Studio Lighting Rig with PCFSoftShadowMap Key Light
     const fillLight = new THREE.AmbientLight(
-      new THREE.Color(initialEdition.lighting.fillColor),
-      initialEdition.lighting.fillIntensity
+      new THREE.Color(initialEd.lighting.fillColor),
+      initialEd.lighting.fillIntensity
     );
     scene.add(fillLight);
 
     const keyLight = new THREE.DirectionalLight(
-      new THREE.Color(initialEdition.lighting.keyColor),
-      initialEdition.lighting.keyIntensity
+      new THREE.Color(initialEd.lighting.keyColor),
+      initialEd.lighting.keyIntensity
     );
-    keyLight.position.set(-3.8, 5.6, 6.2);
+    keyLight.position.set(-3.8, 5.8, 6.4);
     keyLight.castShadow = true;
     const shadowRes = isLowPowerDevice ? 512 : 1024;
     keyLight.shadow.mapSize.set(shadowRes, shadowRes);
-    keyLight.shadow.camera.near = 1.5;
+    keyLight.shadow.camera.near = 1.2;
     keyLight.shadow.camera.far = 16;
     keyLight.shadow.camera.left = -4.2;
     keyLight.shadow.camera.right = 4.2;
     keyLight.shadow.camera.top = 4.2;
     keyLight.shadow.camera.bottom = -4.2;
-    keyLight.shadow.bias = -0.0006;
+    keyLight.shadow.bias = -0.0007;
     keyLight.shadow.radius = 3.5;
     scene.add(keyLight);
 
     const rimLight = new THREE.DirectionalLight(
-      new THREE.Color(initialEdition.lighting.rimColor),
-      initialEdition.lighting.rimIntensity
+      new THREE.Color(initialEd.lighting.rimColor),
+      initialEd.lighting.rimIntensity
     );
     rimLight.position.set(5.4, -2.2, 3.8);
     scene.add(rimLight);
 
     const pointerLight = new THREE.PointLight(
-      new THREE.Color(initialEdition.lighting.pointerLightColor),
-      initialEdition.lighting.pointerLightIntensity,
+      new THREE.Color(initialEd.lighting.pointerLightColor),
+      initialEd.lighting.pointerLightIntensity,
       18,
       1.5
     );
     pointerLight.position.set(0, 0.6, 4.6);
     scene.add(pointerLight);
+
+    // Fixed-timestep Rigid-Body Hollow-Ring Physics Engine
+    const physics = new InterlockedSculpturePhysics(DEFAULT_RING_SPEC);
 
     // Responsive sizing
     const updateSize = () => {
@@ -504,9 +594,9 @@ export function IntertwinedRingsScene({
       camera.aspect = width / Math.max(1, height);
 
       if (camera.aspect < 0.65) {
-        baseCameraZ = 12.1;
+        baseCameraZ = 12.2;
       } else if (camera.aspect < 0.95) {
-        baseCameraZ = 10.1;
+        baseCameraZ = 10.2;
       } else {
         baseCameraZ = 7.45;
       }
@@ -517,99 +607,126 @@ export function IntertwinedRingsScene({
     const resizeObserver = new ResizeObserver(updateSize);
     resizeObserver.observe(container);
 
-    // --- Interactive Cursor Parallax + Drag-to-Inspect with Inertia & Momentum ---
-    const targetPointer = { x: 0, y: 0 };
-    const smoothPointer = { x: 0, y: 0 };
-
-    let isDragging = false;
+    // --- Coordinated Interaction State Machine ---
+    let interactionState: SculptureInteractionState = "ambient";
     let activePointerId: number | null = null;
     let lastDragX = 0;
     let lastDragY = 0;
-    let dragYaw = 0;
-    let dragPitch = 0;
-    let velYaw = 0;
-    let velPitch = 0;
-    let timeSinceRelease = 99;
+    let lastDragTimestamp = performance.now();
+    const pointerNdc = { x: 0, y: 0 };
 
-    const updateNormalizedPointer = (clientX: number, clientY: number) => {
+    const updatePointerNdc = (clientX: number, clientY: number) => {
       const rect = container.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
-      targetPointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-      targetPointer.y = -(((clientY - rect.top) / rect.height) * 2 - 1);
+      pointerNdc.x = THREE.MathUtils.clamp(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -1,
+        1
+      );
+      pointerNdc.y = THREE.MathUtils.clamp(
+        -(((clientY - rect.top) / rect.height) * 2 - 1),
+        -1,
+        1
+      );
     };
+
+    const isCinematicLocked = () =>
+      interactionState === "replay-rewind" ||
+      interactionState === "evolution-prep" ||
+      interactionState === "evolving";
 
     const onPointerDown = (e: PointerEvent) => {
       if (e.button !== 0 && e.pointerType === "mouse") return;
-      isDragging = true;
-      setIsDraggingCursor(true);
+      if (isCinematicLocked() || livePropsRef.current.isCelebratingModalOpen) {
+        return;
+      }
+
       activePointerId = e.pointerId;
       lastDragX = e.clientX;
       lastDragY = e.clientY;
-      velYaw = 0;
-      velPitch = 0;
-      timeSinceRelease = 0;
-      updateNormalizedPointer(e.clientX, e.clientY);
+      lastDragTimestamp = performance.now();
+      updatePointerNdc(e.clientX, e.clientY);
+
+      physics.beginGrab();
+      interactionState = "grabbed";
+      setCursorMode("grabbing");
+
       try {
         canvas.setPointerCapture(e.pointerId);
       } catch {
-        // Ignore capture errors on synthetic pointers
+        // Ignore on synthetic events
       }
     };
 
-    const onPointerMoveWindow = (e: PointerEvent) => {
-      updateNormalizedPointer(e.clientX, e.clientY);
+    const onPointerMove = (e: PointerEvent) => {
+      updatePointerNdc(e.clientX, e.clientY);
 
-      if (!isDragging || (activePointerId !== null && e.pointerId !== activePointerId)) {
+      if (
+        (interactionState !== "grabbed" && interactionState !== "dragging") ||
+        (activePointerId !== null && e.pointerId !== activePointerId)
+      ) {
         return;
       }
+
+      const now = performance.now();
+      const dtSec = Math.max(0.004, Math.min(0.05, (now - lastDragTimestamp) / 1000));
+      lastDragTimestamp = now;
 
       const dx = e.clientX - lastDragX;
       const dy = e.clientY - lastDragY;
       lastDragX = e.clientX;
       lastDragY = e.clientY;
 
-      const sensitivity = 0.0062;
-      const deltaYaw = dx * sensitivity;
-      const deltaPitch = dy * sensitivity;
-
-      dragYaw = softClampAngle(dragYaw + deltaYaw, 2.35);
-      dragPitch = softClampAngle(dragPitch + deltaPitch, 0.92);
-
-      // Track instantaneous release velocity
-      velYaw = deltaYaw * 42;
-      velPitch = deltaPitch * 42;
+      interactionState = "dragging";
+      physics.applyDragDelta(dx, dy, dtSec);
     };
 
-    const endDrag = (e: PointerEvent) => {
-      if (!isDragging) return;
-      if (activePointerId !== null && e.pointerId !== activePointerId) return;
-      isDragging = false;
-      setIsDraggingCursor(false);
+    const finishDrag = (e?: PointerEvent) => {
+      if (interactionState !== "grabbed" && interactionState !== "dragging") {
+        return;
+      }
+      if (e && activePointerId !== null && e.pointerId !== activePointerId) {
+        return;
+      }
+
+      const capturedId = activePointerId;
       activePointerId = null;
-      timeSinceRelease = 0;
-      try {
-        if (canvas.hasPointerCapture(e.pointerId)) {
-          canvas.releasePointerCapture(e.pointerId);
+      physics.releaseGrab();
+      interactionState = "released";
+      setCursorMode("grab");
+
+      if (capturedId !== null) {
+        try {
+          if (canvas.hasPointerCapture(capturedId)) {
+            canvas.releasePointerCapture(capturedId);
+          }
+        } catch {
+          // Ignore
         }
-      } catch {
-        // Ignore
       }
     };
 
-    const onPointerLeaveDocument = () => {
-      if (!isDragging) {
-        targetPointer.x = 0;
-        targetPointer.y = 0;
+    const onPointerLeaveWindow = () => {
+      if (interactionState !== "grabbed" && interactionState !== "dragging") {
+        pointerNdc.x = 0;
+        pointerNdc.y = 0;
       }
+    };
+
+    const onWindowBlur = () => {
+      finishDrag();
+      pointerNdc.x = 0;
+      pointerNdc.y = 0;
     };
 
     canvas.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("pointermove", onPointerMoveWindow, { passive: true });
-    window.addEventListener("pointerup", endDrag);
-    window.addEventListener("pointercancel", endDrag);
-    document.addEventListener("mouseleave", onPointerLeaveDocument);
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    window.addEventListener("pointerup", finishDrag);
+    window.addEventListener("pointercancel", finishDrag);
+    document.addEventListener("mouseleave", onPointerLeaveWindow);
+    window.addEventListener("blur", onWindowBlur);
 
-    // Reduced Motion Query: gently dampens speed rather than freezing the 3D scene
+    // Reduced Motion: calm damping factor without freezing the 3D loop
     const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     let prefersCalmerMotion = motionQuery.matches;
     const onMotionPrefChange = (e: MediaQueryListEvent) => {
@@ -617,84 +734,46 @@ export function IntertwinedRingsScene({
     };
     motionQuery.addEventListener("change", onMotionPrefChange);
 
-    // --- Edition & 5-Phase Evolution State Machine ---
-    let appliedEditionId = initialEdition.id;
-    let appliedRunId = livePropsRef.current.evolutionRunId;
-    let isEvolving = false;
-    let evolutionElapsedMs = 0;
-    let activeEvolutionDurationMs = initialEdition.evolutionDurationMs;
-    let activeEvolutionStyle: EvolutionStyleId = initialEdition.evolutionStyle;
-    let evolvingFromEdition: SculptureEdition = initialEdition;
-    let evolvingToEdition: SculptureEdition = initialEdition;
+    // --- Sequence & Edition Orchestrator (Rewind -> Anticipation -> 6-Phase Evolution -> Reveal) ---
+    let appliedCommandId = -1;
+    let appliedEditionId = initialEd.id;
+    let activeCommandKind: SculptureSequenceCommand["kind"] | null = null;
+    let activeStage: "none" | "rewind" | "anticipation" | "forward-evolve" = "none";
+    let stageElapsedMs = 0;
+    let forwardDurationMs = initialEd.evolutionDurationMs;
+    let forwardStyle: EvolutionStyleId = initialEd.evolutionStyle;
+    let fromEdition: SculptureEdition = initialEd;
+    let toEdition: SculptureEdition = initialEd;
+    let impactSoundFired = false;
 
-    const updateAtmosphereDom = (
-      hex: string,
-      alpha: number
-    ) => {
+    const updateAtmosphereDom = (hex: string, alpha: number) => {
       if (!glowLayerRef.current) return;
-      glowLayerRef.current.style.background = `radial-gradient(ellipse 56% 52% at 50% 50%, ${hex}${Math.round(
-        Math.min(1, Math.max(0, alpha)) * 255
-      )
+      const alphaHex = Math.round(Math.min(1, Math.max(0, alpha)) * 255)
         .toString(16)
-        .padStart(2, "0")} 0%, rgba(20, 24, 28, 0.36) 52%, rgba(8, 10, 12, 0) 84%)`;
+        .padStart(2, "0");
+      glowLayerRef.current.style.background = `radial-gradient(ellipse 56% 52% at 50% 50%, ${hex}${alphaHex} 0%, rgba(20, 24, 28, 0.36) 52%, rgba(8, 10, 12, 0) 84%)`;
     };
 
     updateAtmosphereDom(
-      initialEdition.atmosphere.centerGlowHex,
-      initialEdition.atmosphere.centerGlowAlpha
+      initialEd.atmosphere.centerGlowHex,
+      initialEd.atmosphere.centerGlowAlpha
     );
 
-    const beginEvolution = (
-      fromEd: SculptureEdition,
-      toEd: SculptureEdition,
-      styleOverride: EvolutionStyleId | null
-    ) => {
-      evolvingFromEdition = fromEd;
-      evolvingToEdition = toEd;
-      activeEvolutionStyle = styleOverride ?? toEd.evolutionStyle;
-      activeEvolutionDurationMs = Math.max(2800, toEd.evolutionDurationMs);
-      evolutionElapsedMs = 0;
-      isEvolving = true;
-
-      const styleMod = EVOLUTION_STYLE_MODULES[activeEvolutionStyle];
-      handleA.setTransitionPair(
-        fromEd.primaryMaterial,
-        toEd.primaryMaterial,
-        toEd.evolutionEdgeColor,
-        styleMod.shaderStyleIndex
-      );
-      handleB.setTransitionPair(
-        fromEd.secondaryMaterial,
-        toEd.secondaryMaterial,
-        toEd.evolutionEdgeColor,
-        styleMod.shaderStyleIndex
-      );
-      handleInner.setTransitionPair(
-        fromEd.innerRingMaterial ?? fromEd.primaryMaterial,
-        toEd.innerRingMaterial ?? toEd.primaryMaterial,
-        toEd.evolutionEdgeColor,
-        styleMod.shaderStyleIndex
-      );
-
-      if (fromEd.hasInnerSovereignRing || toEd.hasInnerSovereignRing) {
-        innerRingPivot.visible = true;
-      }
-
-      canvas.setAttribute(
-        "aria-label",
-        `Interactive 3D intertwined sculpture evolving into ${toEd.name}`
-      );
-    };
-
-    const snapToEdition = (ed: SculptureEdition) => {
-      isEvolving = false;
-      evolvingFromEdition = ed;
-      evolvingToEdition = ed;
+    const applyInstantEdition = (ed: SculptureEdition) => {
+      activeStage = "none";
+      activeCommandKind = null;
+      fromEdition = ed;
+      toEdition = ed;
+      appliedEditionId = ed.id;
       handleA.setInstantSpec(ed.primaryMaterial);
       handleB.setInstantSpec(ed.secondaryMaterial);
       handleInner.setInstantSpec(ed.innerRingMaterial ?? ed.primaryMaterial);
       innerRingPivot.visible = ed.hasInnerSovereignRing;
       innerRingPivot.scale.setScalar(ed.hasInnerSovereignRing ? 1 : 0.001);
+      particleMat.opacity = 0;
+      shockwaveMesh.visible = false;
+      shockwaveMat.opacity = 0;
+      if (dimOverlayRef.current) dimOverlayRef.current.style.opacity = "0";
       updateAtmosphereDom(
         ed.atmosphere.centerGlowHex,
         ed.atmosphere.centerGlowAlpha
@@ -703,291 +782,476 @@ export function IntertwinedRingsScene({
         "aria-label",
         `Interactive 3D intertwined sculpture — ${ed.name}`
       );
+      if (isCinematicLocked()) {
+        physics.resetInteractionVelocities();
+        interactionState = "returning-to-ambient";
+        setCursorMode("grab");
+      }
     };
 
-    // Check if an initial evolution run was already requested at mount
-    if (appliedRunId > 0) {
-      beginEvolution(
-        livePropsRef.current.sourceEdition,
-        livePropsRef.current.targetEdition,
-        livePropsRef.current.evolutionStyleOverride ?? null
+    const startForwardStage = () => {
+      activeStage = "forward-evolve";
+      stageElapsedMs = 0;
+      impactSoundFired = false;
+      interactionState = "evolving";
+      setCursorMode("default");
+      physics.resetInteractionVelocities();
+
+      const styleMod = EVOLUTION_STYLE_MODULES[forwardStyle];
+      handleA.setTransitionPair(
+        fromEdition.primaryMaterial,
+        toEdition.primaryMaterial,
+        toEdition.evolutionEdgeColor,
+        toEdition.impactColor,
+        styleMod.shaderStyleIndex
       );
-      appliedEditionId = livePropsRef.current.targetEdition.id;
-    }
+      handleB.setTransitionPair(
+        fromEdition.secondaryMaterial,
+        toEdition.secondaryMaterial,
+        toEdition.evolutionEdgeColor,
+        toEdition.impactColor,
+        styleMod.shaderStyleIndex
+      );
+      handleInner.setTransitionPair(
+        fromEdition.innerRingMaterial ?? fromEdition.primaryMaterial,
+        toEdition.innerRingMaterial ?? toEdition.primaryMaterial,
+        toEdition.evolutionEdgeColor,
+        toEdition.impactColor,
+        styleMod.shaderStyleIndex
+      );
+      particleMat.color.set(toEdition.evolutionEdgeColor);
+      shockwaveMat.color.set(toEdition.impactColor);
 
-    // Working color temporaries to avoid per-frame allocations
-    const tmpKeyColor = new THREE.Color();
-    const tmpRimColor = new THREE.Color();
-    const tmpFillColor = new THREE.Color();
-    const tmpPtrColor = new THREE.Color();
-    const targetKeyColor = new THREE.Color();
-    const targetRimColor = new THREE.Color();
-    const targetFillColor = new THREE.Color();
-    const targetPtrColor = new THREE.Color();
+      if (fromEdition.hasInnerSovereignRing || toEdition.hasInnerSovereignRing) {
+        innerRingPivot.visible = true;
+      }
+    };
 
+    const startCommand = (cmd: SculptureSequenceCommand) => {
+      appliedCommandId = cmd.id;
+      appliedEditionId = cmd.toEdition.id;
+      activeCommandKind = cmd.kind;
+      fromEdition = cmd.fromEdition;
+      toEdition = cmd.toEdition;
+      forwardStyle = cmd.styleOverride ?? cmd.toEdition.evolutionStyle;
+      forwardDurationMs = Math.max(3600, cmd.toEdition.evolutionDurationMs);
+
+      // Cancel any ongoing drag cleanly before cinematic takes ownership
+      finishDrag();
+      physics.resetInteractionVelocities();
+
+      if (cmd.kind === "snap") {
+        applyInstantEdition(cmd.toEdition);
+        livePropsRef.current.onSequenceComplete?.(cmd.id, "snap");
+        return;
+      }
+
+      if (cmd.kind === "replay-full") {
+        // Step 1-3 of Celebrate Again: Smoothly rewind current -> previous edition first
+        activeStage = "rewind";
+        stageElapsedMs = 0;
+        impactSoundFired = false;
+        interactionState = "replay-rewind";
+        setCursorMode("default");
+
+        const styleMod = EVOLUTION_STYLE_MODULES[forwardStyle];
+        handleA.setTransitionPair(
+          fromEdition.primaryMaterial,
+          toEdition.primaryMaterial,
+          toEdition.evolutionEdgeColor,
+          toEdition.impactColor,
+          styleMod.shaderStyleIndex
+        );
+        handleB.setTransitionPair(
+          fromEdition.secondaryMaterial,
+          toEdition.secondaryMaterial,
+          toEdition.evolutionEdgeColor,
+          toEdition.impactColor,
+          styleMod.shaderStyleIndex
+        );
+        handleInner.setTransitionPair(
+          fromEdition.innerRingMaterial ?? fromEdition.primaryMaterial,
+          toEdition.innerRingMaterial ?? toEdition.primaryMaterial,
+          toEdition.evolutionEdgeColor,
+          toEdition.impactColor,
+          styleMod.shaderStyleIndex
+        );
+        // Start rewind at full current edition (wave = 1.0 -> 0.0)
+        handleA.uniforms.uWaveProgress.value = 1.0;
+        handleB.uniforms.uWaveProgress.value = 1.0;
+        handleInner.uniforms.uWaveProgress.value = 1.0;
+        particleMat.color.set(fromEdition.evolutionEdgeColor);
+        if (fromEdition.hasInnerSovereignRing || toEdition.hasInnerSovereignRing) {
+          innerRingPivot.visible = true;
+        }
+        return;
+      }
+
+      startForwardStage();
+    };
+
+    // Working temporaries to keep 60fps loop zero-allocation
+    const tmpKeyCol = new THREE.Color();
+    const tmpRimCol = new THREE.Color();
+    const tmpFillCol = new THREE.Color();
+    const tmpPtrCol = new THREE.Color();
+    const dstKeyCol = new THREE.Color();
+    const dstRimCol = new THREE.Color();
+    const dstFillCol = new THREE.Color();
+    const dstPtrCol = new THREE.Color();
+    const spineTmp = new THREE.Vector3();
+    const transformedTmp = new THREE.Vector3();
+
+    let ambientPhase = 0;
     let entranceProgress = 0;
-    let kineticPhase = 0;
     let currentScale = 0.92;
-    let lastNow = performance.now();
+    let lastTimestamp = performance.now();
     let rafId: number | null = null;
 
     const animate = (now: number) => {
       rafId = requestAnimationFrame(animate);
 
-      const rawDt = (now - lastNow) / 1000;
-      lastNow = now;
+      const rawDt = (now - lastTimestamp) / 1000;
+      lastTimestamp = now;
       const dt = Math.min(0.05, Math.max(0.001, rawDt));
 
       const {
-        mode: currentMode,
-        targetEdition: desiredEdition,
-        sourceEdition: desiredSource,
-        evolutionRunId: desiredRunId,
-        evolutionStyleOverride: desiredStyleOverride,
+        mode: activeMode,
+        activeEdition: desiredEdition,
+        sequenceCommand: desiredCmd,
         isCelebratingModalOpen: modalOpen,
-        onEvolutionComplete: completeCb,
+        onSequenceComplete: completeCb,
       } = livePropsRef.current;
 
-      // Detect new evolution trigger OR instant edition switch
-      if (desiredRunId !== appliedRunId && desiredRunId > 0) {
-        appliedRunId = desiredRunId;
-        appliedEditionId = desiredEdition.id;
-        beginEvolution(
-          desiredSource,
-          desiredEdition,
-          desiredStyleOverride ?? null
-        );
-      } else if (desiredEdition.id !== appliedEditionId && !isEvolving) {
-        appliedEditionId = desiredEdition.id;
-        snapToEdition(desiredEdition);
+      // Dispatch new command if received
+      if (desiredCmd && desiredCmd.id !== appliedCommandId) {
+        startCommand(desiredCmd);
+      } else if (
+        activeStage === "none" &&
+        desiredEdition.id !== appliedEditionId
+      ) {
+        applyInstantEdition(desiredEdition);
       }
 
-      // Evaluate 5-Phase Evolution Kinematics
-      let evoFrame = IDLE_EVOLUTION_FRAME;
-      if (isEvolving) {
-        evolutionElapsedMs += dt * 1000;
-        const tNorm = Math.min(1, evolutionElapsedMs / activeEvolutionDurationMs);
-        const styleMod = EVOLUTION_STYLE_MODULES[activeEvolutionStyle];
+      // Advance active sequence stage
+      let evoFrame: EvolutionFrameKinematics = IDLE_EVOLUTION_FRAME;
+      let visualBlend = 1.0;
+
+      if (activeStage === "rewind") {
+        stageElapsedMs += dt * 1000;
+        const tNorm = Math.min(1, stageElapsedMs / REWIND_DURATION_MS);
+        evoFrame = evaluateRewindFrame(tNorm, false);
+        visualBlend = evoFrame.shaderWaveProgress;
+
+        if (tNorm >= 1) {
+          activeStage = "anticipation";
+          stageElapsedMs = 0;
+          interactionState = "evolution-prep";
+        }
+      } else if (activeStage === "anticipation") {
+        stageElapsedMs += dt * 1000;
+        const tNorm = Math.min(1, stageElapsedMs / ANTICIPATION_HOLD_MS);
+        evoFrame = evaluateRewindFrame(tNorm, true);
+        visualBlend = 0;
+
+        if (tNorm >= 1) {
+          startForwardStage();
+        }
+      } else if (activeStage === "forward-evolve") {
+        stageElapsedMs += dt * 1000;
+        const tNorm = Math.min(1, stageElapsedMs / forwardDurationMs);
+        const styleMod = EVOLUTION_STYLE_MODULES[forwardStyle];
         evoFrame = styleMod.evaluateFrame(tNorm);
+        visualBlend = evoFrame.shaderWaveProgress;
 
-        handleA.uniforms.uWaveProgress.value = evoFrame.shaderWaveProgress;
-        handleA.uniforms.uAwakening.value = evoFrame.awakeningEnergy;
-        handleA.uniforms.uMorphIntensity.value = evoFrame.morphIntensity;
-        handleA.uniforms.uRevealSweep.value = evoFrame.revealSweep;
-
-        handleB.uniforms.uWaveProgress.value = evoFrame.shaderWaveProgress;
-        handleB.uniforms.uAwakening.value = evoFrame.awakeningEnergy;
-        handleB.uniforms.uMorphIntensity.value = evoFrame.morphIntensity;
-        handleB.uniforms.uRevealSweep.value = evoFrame.revealSweep;
-
-        handleInner.uniforms.uWaveProgress.value = evoFrame.shaderWaveProgress;
-        handleInner.uniforms.uAwakening.value = evoFrame.awakeningEnergy;
-        handleInner.uniforms.uMorphIntensity.value = evoFrame.morphIntensity * 0.5;
-        handleInner.uniforms.uRevealSweep.value = evoFrame.revealSweep;
-
-        // Sovereign 3rd inner ring emergence / retraction
-        if (evolvingToEdition.hasInnerSovereignRing && !evolvingFromEdition.hasInnerSovereignRing) {
-          innerRingPivot.visible = true;
-          innerRingPivot.scale.setScalar(Math.max(0.001, evoFrame.innerRingReveal));
-        } else if (!evolvingToEdition.hasInnerSovereignRing && evolvingFromEdition.hasInnerSovereignRing) {
-          const retract = 1 - evoFrame.innerRingReveal;
-          innerRingPivot.scale.setScalar(Math.max(0.001, retract));
-          if (retract <= 0.01) innerRingPivot.visible = false;
+        // Fire synchronized subtle metallic resonance once at Phase 5 Impact
+        if (!impactSoundFired && tNorm >= 0.78) {
+          impactSoundFired = true;
+          playTransformationImpactChime(toEdition.hasInnerSovereignRing);
         }
 
         if (tNorm >= 1) {
-          snapToEdition(evolvingToEdition);
-          completeCb?.(evolvingToEdition.id);
+          const finishedId = appliedCommandId;
+          const finishedKind = activeCommandKind ?? "evolve";
+          applyInstantEdition(toEdition);
+          completeCb?.(finishedId, finishedKind);
         }
       }
 
-      const activeEd = isEvolving ? evolvingToEdition : desiredEdition;
-      const motionScale = prefersCalmerMotion ? 0.42 : 1.0;
+      // Transition Released / Returning-to-Ambient smoothly back to Ambient once settled
+      if (
+        (interactionState === "released" ||
+          interactionState === "returning-to-ambient") &&
+        physics.isSettledInAmbient()
+      ) {
+        interactionState = modalOpen ? "celebration" : "ambient";
+      } else if (interactionState === "ambient" && modalOpen) {
+        interactionState = "celebration";
+      } else if (interactionState === "celebration" && !modalOpen) {
+        interactionState = "ambient";
+      }
 
-      // Smooth pointer interpolation
-      const ptrLerp = 1 - Math.exp(-4.2 * dt);
-      smoothPointer.x += (targetPointer.x - smoothPointer.x) * ptrLerp;
-      smoothPointer.y += (targetPointer.y - smoothPointer.y) * ptrLerp;
+      // Sync Shader Uniforms
+      const isSequencePlaying = activeStage !== "none";
+      if (isSequencePlaying) {
+        for (const h of [handleA, handleB, handleInner]) {
+          h.uniforms.uWaveProgress.value = evoFrame.shaderWaveProgress;
+          h.uniforms.uAwakening.value = evoFrame.awakeningEnergy;
+          h.uniforms.uAccumulation.value = evoFrame.accumulationEnergy;
+          h.uniforms.uBreakdown.value = evoFrame.breakdownIntensity;
+          h.uniforms.uMorphIntensity.value = evoFrame.morphIntensity;
+          h.uniforms.uImpactPulse.value = evoFrame.impactPulse;
+          h.uniforms.uRevealSweep.value = evoFrame.revealSweep;
+        }
 
-      // Cursor-responsive directional specular highlight
-      pointerLight.position.x = smoothPointer.x * 4.2;
-      pointerLight.position.y = smoothPointer.y * 2.9 + 0.5;
-      keyLight.position.x = -3.8 + smoothPointer.x * 1.1;
-      keyLight.position.y = 5.6 + smoothPointer.y * 0.8;
-
-      // Drag momentum, inertia, and seamless blend back to ambient resting state
-      if (!isDragging) {
-        timeSinceRelease += dt;
-        dragYaw = softClampAngle(dragYaw + velYaw * dt, 2.45);
-        dragPitch = softClampAngle(dragPitch + velPitch * dt, 0.96);
-
-        const friction = Math.exp(-3.4 * dt);
-        velYaw *= friction;
-        velPitch *= friction;
-
-        // After coasting settles (~0.9s), smoothly blend back into ambient orientation
-        if (timeSinceRelease > 0.85) {
-          const returnRate = 1 - Math.exp(-0.95 * dt);
-          dragYaw *= 1 - returnRate;
-          dragPitch *= 1 - returnRate;
+        // Sovereign 3rd inner ring emergence / retraction
+        if (toEdition.hasInnerSovereignRing && !fromEdition.hasInnerSovereignRing) {
+          innerRingPivot.visible = true;
+          innerRingPivot.scale.setScalar(
+            Math.max(0.001, evoFrame.innerRingReveal)
+          );
+        } else if (
+          !toEdition.hasInnerSovereignRing &&
+          fromEdition.hasInnerSovereignRing
+        ) {
+          const rScale = 1 - evoFrame.innerRingReveal;
+          innerRingPivot.scale.setScalar(Math.max(0.001, rScale));
+          if (rScale <= 0.01) innerRingPivot.visible = false;
         }
       }
 
-      // Cinematic entrance ease-out
+      // Advance ambient kinetic time cleanly (paused during user hold & cinematics)
+      const motionScale = prefersCalmerMotion ? 0.45 : 1.0;
+      const editionForMotion = isSequencePlaying ? toEdition : desiredEdition;
+      const kin = editionForMotion.kinematics;
+
+      if (
+        interactionState === "ambient" ||
+        interactionState === "celebration" ||
+        interactionState === "returning-to-ambient"
+      ) {
+        const celebBoost = modalOpen
+          ? 1.28
+          : activeMode === "celebration"
+            ? 1.12
+            : 1.0;
+        ambientPhase += dt * celebBoost * motionScale;
+      }
+
+      const shaderTime = now * 0.001;
+      handleA.uniforms.uTime.value = shaderTime;
+      handleB.uniforms.uTime.value = shaderTime;
+      handleInner.uniforms.uTime.value = shaderTime;
+
+      // Step 120Hz Collision-Safe Hollow-Ring Rigid-Body Physics
+      const physOut = physics.step({
+        dt,
+        state: interactionState,
+        ambientPhase,
+        orbitSpeed: kin.orbitSpeed,
+        yawAmplitude: kin.yawAmplitude,
+        pitchAmplitude: kin.pitchAmplitude,
+        independentPulseSpeed: kin.independentPulseSpeed,
+        floatAmplitude: kin.floatAmplitude,
+        motionScale,
+        pointerX: pointerNdc.x,
+        pointerY: pointerNdc.y,
+        cinematicGroupYaw: isSequencePlaying ? evoFrame.extraGroupYaw : 0,
+        cinematicGroupPitch: isSequencePlaying ? evoFrame.extraGroupPitch : 0,
+        cinematicRingSpreadZ: isSequencePlaying ? evoFrame.ringSeparationZ : 0,
+        cinematicRingTiltDelta: isSequencePlaying ? evoFrame.ringTiltDelta : 0,
+      });
+
+      sculptureGroup.quaternion.copy(physOut.groupQuaternion);
+      sculptureGroup.position.copy(physOut.groupPosition);
+
+      ringAMesh.quaternion.copy(physOut.ringA.quaternion);
+      ringAMesh.position.copy(physOut.ringA.position);
+      ringBMesh.quaternion.copy(physOut.ringB.quaternion);
+      ringBMesh.position.copy(physOut.ringB.position);
+
+      if (innerRingPivot.visible) {
+        innerRingPivot.rotation.y = shaderTime * 0.45 * motionScale;
+        innerRingPivot.rotation.x =
+          THREE.MathUtils.degToRad(56) + Math.sin(shaderTime * 0.65) * 0.14;
+      }
+
+      // Entrance scale + Evolution scale
       if (entranceProgress < 1) {
         entranceProgress = Math.min(1, entranceProgress + dt * 0.72);
       }
       const easedEntrance = 1 - Math.pow(1 - entranceProgress, 3);
-
-      // Advance continuous kinetic time
-      const celebBoost = modalOpen ? 1.38 : currentMode === "celebration" ? 1.16 : 1.0;
-      const kin = activeEd.kinematics;
-      kineticPhase += dt * celebBoost * motionScale;
-
-      const uTimeVal = kineticPhase * 2.2;
-      handleA.uniforms.uTime.value = uTimeVal;
-      handleB.uniforms.uTime.value = uTimeVal;
-      handleInner.uniforms.uTime.value = uTimeVal;
-
-      // Multi-axis suspended kinetic sculpture motion + cursor parallax + drag offset + evolution choreography
-      const ambientYaw =
-        Math.sin(kineticPhase * kin.orbitSpeed * 2.2) * kin.yawAmplitude +
-        Math.sin(kineticPhase * kin.orbitSpeed * 0.95) * 0.22;
-      const ambientPitch =
-        Math.cos(kineticPhase * kin.orbitSpeed * 1.65) * kin.pitchAmplitude +
-        Math.sin(kineticPhase * kin.orbitSpeed * 0.7) * 0.08;
-      const ambientRoll =
-        Math.sin(kineticPhase * kin.orbitSpeed * 1.15) * 0.095;
-
-      const levitationY =
-        Math.sin(kineticPhase * 0.85) * kin.floatAmplitude * motionScale;
-
-      sculptureGroup.position.y = levitationY;
-      sculptureGroup.rotation.y =
-        ambientYaw +
-        smoothPointer.x * 0.19 +
-        dragYaw +
-        evoFrame.extraGroupYaw;
-      sculptureGroup.rotation.x =
-        ambientPitch -
-        smoothPointer.y * 0.14 +
-        dragPitch +
-        evoFrame.extraGroupPitch;
-      sculptureGroup.rotation.z = ambientRoll;
-
-      // Independent counter-harmonic movements of each interconnected ring (bounded safely within Z-clearance)
-      const indPulse = kineticPhase * kin.independentPulseSpeed * 2.4;
-      ringAMesh.rotation.z =
-        THREE.MathUtils.degToRad(-35.5) + Math.sin(indPulse) * 0.115;
-      ringBMesh.rotation.z =
-        THREE.MathUtils.degToRad(35.5) - Math.cos(indPulse * 0.92) * 0.115;
-
-      ringAPivot.rotation.x =
-        THREE.MathUtils.degToRad(16.8) +
-        Math.sin(indPulse * 0.76) * 0.075 +
-        evoFrame.extraRingATilt;
-      ringBPivot.rotation.x =
-        THREE.MathUtils.degToRad(-16.8) -
-        Math.sin(indPulse * 0.76) * 0.075 +
-        evoFrame.extraRingBTilt;
-
-      ringAPivot.rotation.y =
-        THREE.MathUtils.degToRad(-5.5) + Math.cos(indPulse * 0.64) * 0.085;
-      ringBPivot.rotation.y =
-        THREE.MathUtils.degToRad(5.5) - Math.cos(indPulse * 0.64) * 0.085;
-
-      // Physical separation during Phase 3 Evolution
-      ringAPivot.position.z = evoFrame.ringSeparationZ;
-      ringBPivot.position.z = -evoFrame.ringSeparationZ;
-
-      // Sovereign 3rd inner ring independent gyroscope precession
-      if (innerRingPivot.visible) {
-        innerRingPivot.rotation.y = kineticPhase * 0.42;
-        innerRingPivot.rotation.x =
-          THREE.MathUtils.degToRad(52) + Math.sin(indPulse * 0.8) * 0.18;
-      }
-
-      // Scale & Camera Dolly breathing
       const desiredScale =
-        (modalOpen ? 1.04 : 0.92 + 0.08 * easedEntrance) *
-        evoFrame.sculptureScaleMultiplier;
-      currentScale += (desiredScale - currentScale) * ptrLerp;
+        (modalOpen ? 1.035 : 0.92 + 0.08 * easedEntrance) *
+        (isSequencePlaying ? evoFrame.sculptureScaleMultiplier : 1);
+      currentScale += (desiredScale - currentScale) * (1 - Math.exp(-6.5 * dt));
       sculptureGroup.scale.setScalar(currentScale);
 
+      // Update Orbital Metallic Embers / Crystalline Shards strictly when active
+      if (isSequencePlaying && evoFrame.particleActivity > 0.01) {
+        const posAttr = particleGeo.getAttribute(
+          "position"
+        ) as THREE.BufferAttribute;
+        const arr = posAttr.array as Float32Array;
+        const spread = 0.16 + evoFrame.breakdownIntensity * 0.58;
+        const swirlSpeed = activeStage === "rewind" ? -1.4 : 1.85;
+
+        for (let i = 0; i < particleData.count; i++) {
+          const tAngle =
+            particleData.baseAngles[i] +
+            shaderTime * swirlSpeed * 0.35 +
+            particleData.phaseOffsets[i] * 0.25;
+          evalSquircleSpinePoint(
+            tAngle,
+            DEFAULT_RING_SPEC.majorRadius,
+            DEFAULT_RING_SPEC.minorRadius,
+            spineTmp
+          );
+
+          const lift =
+            particleData.radialOffsets[i] *
+            spread *
+            (0.55 + 0.45 * Math.sin(shaderTime * 3.1 + particleData.phaseOffsets[i]));
+          spineTmp.x *= 1 + lift * 0.24;
+          spineTmp.y *= 1 + lift * 0.24;
+          spineTmp.z =
+            Math.cos(shaderTime * 2.4 + particleData.phaseOffsets[i]) * lift;
+
+          const targetRingQuat =
+            particleData.ringFlags[i] === 0
+              ? physOut.ringA.quaternion
+              : physOut.ringB.quaternion;
+          transformedTmp.copy(spineTmp).applyQuaternion(targetRingQuat);
+
+          const idx3 = i * 3;
+          arr[idx3] = transformedTmp.x;
+          arr[idx3 + 1] = transformedTmp.y;
+          arr[idx3 + 2] = transformedTmp.z;
+        }
+        posAttr.needsUpdate = true;
+        particleMat.opacity = Math.min(0.85, evoFrame.particleActivity * 0.82);
+      } else if (particleMat.opacity > 0.001) {
+        particleMat.opacity = 0;
+      }
+
+      // Phase 5 Expanding 3D Energy Shockwave Ring
+      if (isSequencePlaying && evoFrame.shockwaveProgress >= 0) {
+        const p = evoFrame.shockwaveProgress;
+        shockwaveMesh.visible = true;
+        const swScale = 0.72 + Math.pow(p, 0.72) * 1.65;
+        shockwaveMesh.scale.setScalar(swScale);
+        shockwaveMat.opacity = Math.sin(p * Math.PI) * 0.46;
+      } else {
+        shockwaveMesh.visible = false;
+        shockwaveMat.opacity = 0;
+      }
+
+      // Controlled Cinematic Camera Shake (strictly isolated to camera layer, NEVER physics bodies!)
       const targetCamZ =
         baseCameraZ +
-        evoFrame.cameraDollyOffsetZ +
-        Math.sin(kineticPhase * 0.55) * 0.12 * motionScale;
-      camera.position.z += (targetCamZ - camera.position.z) * ptrLerp;
+        (isSequencePlaying ? evoFrame.cameraDollyOffsetZ : 0) +
+        Math.sin(ambientPhase * 0.55) * 0.1 * motionScale;
+      camera.position.z += (targetCamZ - camera.position.z) * (1 - Math.exp(-5.0 * dt));
 
-      // Dynamic Contact Shadow response to sculpture levitation & yaw
-      const heightFactor = 1 - levitationY * 0.55;
-      const yawSpread = Math.cos(sculptureGroup.rotation.y * 0.5);
-      leftShadow.position.x = -1.46 * yawSpread;
-      rightShadow.position.x = 1.46 * yawSpread;
+      if (
+        isSequencePlaying &&
+        evoFrame.cameraShakeIntensity > 0.004 &&
+        !prefersCalmerMotion
+      ) {
+        const amp = evoFrame.cameraShakeIntensity * 0.095;
+        camera.position.x =
+          (Math.sin(shaderTime * 58.0) * 0.65 + Math.cos(shaderTime * 83.0) * 0.35) *
+          amp;
+        camera.position.y =
+          (Math.cos(shaderTime * 64.0) * 0.65 + Math.sin(shaderTime * 91.0) * 0.35) *
+          amp;
+      } else {
+        const settleAlpha = 1 - Math.exp(-10 * dt);
+        camera.position.x *= 1 - settleAlpha;
+        camera.position.y *= 1 - settleAlpha;
+      }
+      camera.lookAt(0, 0, 0);
+
+      // Cursor-Responsive Specular Highlight Light
+      const lightPtrLerp = 1 - Math.exp(-4.8 * dt);
+      const targetPtrX = pointerNdc.x * 4.2;
+      const targetPtrY = pointerNdc.y * 2.8 + 0.5;
+      pointerLight.position.x += (targetPtrX - pointerLight.position.x) * lightPtrLerp;
+      pointerLight.position.y += (targetPtrY - pointerLight.position.y) * lightPtrLerp;
+      keyLight.position.x = -3.8 + pointerLight.position.x * 0.24;
+      keyLight.position.y = 5.8 + pointerLight.position.y * 0.2;
+
+      // Dynamic Contact Shadow Tracking
+      const heightFactor = 1 - physOut.groupPosition.y * 0.55;
       leftShadow.scale.setScalar(heightFactor);
       rightShadow.scale.setScalar(heightFactor);
 
-      // Smooth Lighting & Tone-Mapping Interpolation across Editions & Evolution Boost
-      const lightBlend = isEvolving ? evoFrame.shaderWaveProgress : 1;
-      const fromLight = evolvingFromEdition.lighting;
-      const toLight = activeEd.lighting;
+      // Smooth Studio Lighting, Atmosphere & Dimming Interpolation
+      const fromL = fromEdition.lighting;
+      const toL = editionForMotion.lighting;
+      const boost = isSequencePlaying ? evoFrame.lightBoost : 1.0;
 
-      tmpKeyColor.set(fromLight.keyColor);
-      targetKeyColor.set(toLight.keyColor);
-      keyLight.color.copy(tmpKeyColor).lerp(targetKeyColor, lightBlend);
+      tmpKeyCol.set(fromL.keyColor);
+      dstKeyCol.set(toL.keyColor);
+      keyLight.color.copy(tmpKeyCol).lerp(dstKeyCol, visualBlend);
       keyLight.intensity =
-        THREE.MathUtils.lerp(fromLight.keyIntensity, toLight.keyIntensity, lightBlend) *
-        evoFrame.lightBoost;
+        THREE.MathUtils.lerp(fromL.keyIntensity, toL.keyIntensity, visualBlend) *
+        boost;
 
-      tmpRimColor.set(fromLight.rimColor);
-      targetRimColor.set(toLight.rimColor);
-      rimLight.color.copy(tmpRimColor).lerp(targetRimColor, lightBlend);
+      tmpRimCol.set(fromL.rimColor);
+      dstRimCol.set(toL.rimColor);
+      rimLight.color.copy(tmpRimCol).lerp(dstRimCol, visualBlend);
       rimLight.intensity =
-        THREE.MathUtils.lerp(fromLight.rimIntensity, toLight.rimIntensity, lightBlend) *
-        evoFrame.lightBoost;
+        THREE.MathUtils.lerp(fromL.rimIntensity, toL.rimIntensity, visualBlend) *
+        boost;
 
-      tmpFillColor.set(fromLight.fillColor);
-      targetFillColor.set(toLight.fillColor);
-      fillLight.color.copy(tmpFillColor).lerp(targetFillColor, lightBlend);
+      tmpFillCol.set(fromL.fillColor);
+      dstFillCol.set(toL.fillColor);
+      fillLight.color.copy(tmpFillCol).lerp(dstFillCol, visualBlend);
       fillLight.intensity = THREE.MathUtils.lerp(
-        fromLight.fillIntensity,
-        toLight.fillIntensity,
-        lightBlend
+        fromL.fillIntensity,
+        toL.fillIntensity,
+        visualBlend
       );
 
-      tmpPtrColor.set(fromLight.pointerLightColor);
-      targetPtrColor.set(toLight.pointerLightColor);
-      pointerLight.color.copy(tmpPtrColor).lerp(targetPtrColor, lightBlend);
+      tmpPtrCol.set(fromL.pointerLightColor);
+      dstPtrCol.set(toL.pointerLightColor);
+      pointerLight.color.copy(tmpPtrCol).lerp(dstPtrCol, visualBlend);
       pointerLight.intensity =
         THREE.MathUtils.lerp(
-          fromLight.pointerLightIntensity,
-          toLight.pointerLightIntensity,
-          lightBlend
-        ) * evoFrame.lightBoost;
+          fromL.pointerLightIntensity,
+          toL.pointerLightIntensity,
+          visualBlend
+        ) * boost;
 
       renderer.toneMappingExposure = THREE.MathUtils.lerp(
-        fromLight.exposure,
-        toLight.exposure,
-        lightBlend
+        fromL.exposure,
+        toL.exposure,
+        visualBlend
       );
 
       shadowMat.opacity =
         THREE.MathUtils.lerp(
-          evolvingFromEdition.atmosphere.shadowOpacity,
-          activeEd.atmosphere.shadowOpacity,
-          lightBlend
-        ) *
-        Math.min(1, heightFactor);
+          fromEdition.atmosphere.shadowOpacity,
+          editionForMotion.atmosphere.shadowOpacity,
+          visualBlend
+        ) * Math.min(1, heightFactor);
 
-      if (isEvolving) {
+      if (dimOverlayRef.current) {
+        dimOverlayRef.current.style.opacity = isSequencePlaying
+          ? evoFrame.environmentDim.toFixed(3)
+          : "0";
+      }
+
+      if (isSequencePlaying) {
         updateAtmosphereDom(
-          activeEd.atmosphere.centerGlowHex,
+          editionForMotion.atmosphere.centerGlowHex,
           THREE.MathUtils.lerp(
-            evolvingFromEdition.atmosphere.centerGlowAlpha,
-            activeEd.atmosphere.centerGlowAlpha,
-            lightBlend
-          )
+            fromEdition.atmosphere.centerGlowAlpha,
+            editionForMotion.atmosphere.centerGlowAlpha,
+            visualBlend
+          ) +
+            evoFrame.impactPulse * 0.24
         );
       }
 
@@ -996,12 +1260,13 @@ export function IntertwinedRingsScene({
 
     const handleVisibility = () => {
       if (document.visibilityState === "hidden") {
+        finishDrag();
         if (rafId !== null) {
           cancelAnimationFrame(rafId);
           rafId = null;
         }
       } else if (rafId === null) {
-        lastNow = performance.now();
+        lastTimestamp = performance.now();
         rafId = requestAnimationFrame(animate);
       }
     };
@@ -1013,22 +1278,28 @@ export function IntertwinedRingsScene({
       if (rafId !== null) cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       canvas.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("pointermove", onPointerMoveWindow);
-      window.removeEventListener("pointerup", endDrag);
-      window.removeEventListener("pointercancel", endDrag);
-      document.removeEventListener("mouseleave", onPointerLeaveDocument);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", finishDrag);
+      window.removeEventListener("pointercancel", finishDrag);
+      document.removeEventListener("mouseleave", onPointerLeaveWindow);
+      window.removeEventListener("blur", onWindowBlur);
       motionQuery.removeEventListener("change", onMotionPrefChange);
       document.removeEventListener("visibilitychange", handleVisibility);
 
       ribbonGeometry.dispose();
       innerHaloGeometry.dispose();
+      particleGeo.dispose();
+      shockwaveGeo.dispose();
       shadowGeo.dispose();
       handleA.material.dispose();
       handleB.material.dispose();
       handleInner.material.dispose();
+      particleMat.dispose();
+      shockwaveMat.dispose();
       shadowMat.dispose();
       brushedTexture.dispose();
       shadowTexture.dispose();
+      sparkTexture.dispose();
       envTexture.dispose();
       renderer.dispose();
 
@@ -1036,28 +1307,33 @@ export function IntertwinedRingsScene({
         container.removeChild(canvas);
       }
     };
-    // Scene initializes once and responds smoothly to all prop updates via livePropsRef
+    // Scene lifecycle initializes once and streams reactive updates cleanly through livePropsRef
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (webglFailed) {
-    // Visually polished sculptural SVG fallback for devices without WebGL
     return (
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
         <svg
           viewBox="0 0 600 420"
           className="w-[82vw] max-w-[760px] opacity-85"
-          aria-label={targetEdition.name}
+          aria-label={activeEdition.name}
         >
           <defs>
             <linearGradient id="fallbackGradA" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor={targetEdition.primaryMaterial.attenuationOrSheenColor} />
-              <stop offset="55%" stopColor={targetEdition.primaryMaterial.color} />
+              <stop
+                offset="0%"
+                stopColor={activeEdition.primaryMaterial.attenuationOrSheenColor}
+              />
+              <stop offset="55%" stopColor={activeEdition.primaryMaterial.color} />
               <stop offset="100%" stopColor="#14181C" />
             </linearGradient>
             <linearGradient id="fallbackGradB" x1="100%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor={targetEdition.secondaryMaterial.attenuationOrSheenColor} />
-              <stop offset="55%" stopColor={targetEdition.secondaryMaterial.color} />
+              <stop
+                offset="0%"
+                stopColor={activeEdition.secondaryMaterial.attenuationOrSheenColor}
+              />
+              <stop offset="55%" stopColor={activeEdition.secondaryMaterial.color} />
               <stop offset="100%" stopColor="#14181C" />
             </linearGradient>
           </defs>
@@ -1086,16 +1362,25 @@ export function IntertwinedRingsScene({
     );
   }
 
+  const cursorClass =
+    cursorMode === "grabbing"
+      ? "cursor-grabbing"
+      : cursorMode === "grab"
+        ? "cursor-grab"
+        : "cursor-default";
+
   return (
-    <div
-      className={`absolute inset-0 w-full h-full overflow-hidden ${
-        isDraggingCursor ? "cursor-grabbing" : "cursor-grab"
-      }`}
-    >
+    <div className={`absolute inset-0 w-full h-full overflow-hidden ${cursorClass}`}>
       {/* Dynamic Edition Studio Atmosphere Glow */}
       <div
         ref={glowLayerRef}
         className="pointer-events-none absolute inset-0 transition-opacity duration-1000"
+        aria-hidden="true"
+      />
+      {/* Phase 1-3 Cinematic Environment Anticipation Dimming Layer */}
+      <div
+        ref={dimOverlayRef}
+        className="pointer-events-none absolute inset-0 bg-[#040507] opacity-0 transition-opacity duration-300"
         aria-hidden="true"
       />
       <div ref={containerRef} className="relative w-full h-full" />
