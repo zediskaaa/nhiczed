@@ -46,7 +46,7 @@ function SmoothPair({ value }: { value: string }) {
 }
 
 const EASE_OUT_CINEMA = "cubic-bezier(0.22, 1, 0.36, 1)";
-const PEEK_AUTO_RETURN_MS = 4500;
+const PEEK_AUTO_RETURN_MS = 3000;
 
 export function CountdownReadout({
   mode,
