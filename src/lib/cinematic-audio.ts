@@ -1279,6 +1279,85 @@ class CinematicSoundEngine {
       osc.stop(t + 0.28);
     });
   }
+
+  /**
+   * Poised, non-spoiler harmonic bell chime played when a live visitor watches the
+   * countdown cross 12:00:00 AM into a new Monthsary or Anniversary Day.
+   */
+  public playMidnightArrivalChime(): void {
+    if (this.muted || !this.ctx || !this.dryBus || !this.wetSendBus) return;
+    if (this.ctx.state !== "running") return;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime + 0.02;
+
+    const voice = ctx.createGain();
+    voice.gain.setValueAtTime(1.0, t);
+    voice.connect(this.dryBus);
+
+    const wet = ctx.createGain();
+    wet.gain.setValueAtTime(0.56, t);
+    voice.connect(wet);
+    wet.connect(this.wetSendBus);
+
+    // Pure open-fifth + octave celestial midnight cadence (A3 -> E4 -> A4 -> E5)
+    const tones = [
+      { freq: 220.0, amp: 0.068, delay: 0.0, dur: 2.3 },
+      { freq: 329.63, amp: 0.058, delay: 0.09, dur: 2.4 },
+      { freq: 440.0, amp: 0.052, delay: 0.19, dur: 2.5 },
+      { freq: 659.25, amp: 0.028, delay: 0.31, dur: 2.2 },
+    ];
+
+    for (const item of tones) {
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(item.freq, t + item.delay);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + item.delay);
+      g.gain.linearRampToValueAtTime(item.amp, t + item.delay + 0.045);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + item.delay + item.dur);
+
+      osc.connect(g);
+      g.connect(voice);
+      osc.start(t + item.delay);
+      osc.stop(t + item.delay + item.dur + 0.08);
+    }
+  }
+
+  /**
+   * Whisper-quiet horological tick when tapping the countdown to peek at total Days Together.
+   */
+  public playSubtlePeekTick(): void {
+    this.withRunningContext((ctx) => {
+      if (!this.dryBus || !this.wetSendBus) return;
+      const t = ctx.currentTime + 0.004;
+
+      const voice = ctx.createGain();
+      voice.gain.setValueAtTime(1.0, t);
+      voice.connect(this.dryBus);
+
+      const wet = ctx.createGain();
+      wet.gain.setValueAtTime(0.24, t);
+      voice.connect(wet);
+      wet.connect(this.wetSendBus);
+
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(587.33, t);
+      osc.frequency.exponentialRampToValueAtTime(523.25, t + 0.12);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.058, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+
+      osc.connect(g);
+      g.connect(voice);
+      osc.start(t);
+      osc.stop(t + 0.22);
+    });
+  }
 }
 
 export const cinematicAudio = new CinematicSoundEngine();

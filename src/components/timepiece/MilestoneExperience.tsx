@@ -32,6 +32,10 @@ import { useTimepieceState } from "@/hooks/useTimepieceState";
 import { cinematicAudio } from "@/lib/cinematic-audio";
 import {
   breakDownSeconds,
+  computeDaysTogether,
+  formatStartDateShortUpper,
+  getMonthName,
+  type CountdownMode,
   type MilestoneIdentity,
 } from "@/lib/timepiece-engine";
 
@@ -97,6 +101,8 @@ export function MilestoneExperience() {
   const [isDevStudioOpen, setIsDevStudioOpen] = useState(false);
   const [isAudioMuted, setIsAudioMuted] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [isCleanWallpaperMode, setIsCleanWallpaperMode] = useState(false);
+  const [isMidnightBtnEntering, setIsMidnightBtnEntering] = useState(false);
 
   const ringGlowCounterRef = useRef(0);
   const wordmarkGlowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -127,9 +133,18 @@ export function MilestoneExperience() {
   useEffect(() => {
     setIsAudioMuted(cinematicAudio.isMuted());
     try {
-      const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
-      if (savedTheme === "light" || savedTheme === "dark") {
-        setTheme(savedTheme);
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("clean") === "1") {
+        setIsCleanWallpaperMode(true);
+      }
+      const queryTheme = params.get("theme");
+      if (queryTheme === "light" || queryTheme === "dark") {
+        setTheme(queryTheme);
+      } else {
+        const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+        if (savedTheme === "light" || savedTheme === "dark") {
+          setTheme(savedTheme);
+        }
       }
     } catch {
       // Ignore storage access errors (e.g. iOS Safari Private Browsing)
@@ -247,10 +262,41 @@ export function MilestoneExperience() {
   const hasCheckedDevParamsRef = useRef(false);
   const activeReplayMilestoneRef = useRef<MilestoneIdentity | null>(null);
   const isCelebrateUnlockedRef = useRef(snapshot.isCelebrateUnlocked);
+  const prevLiveModeRef = useRef<CountdownMode | null>(null);
 
   useEffect(() => {
     isCelebrateUnlockedRef.current = snapshot.isCelebrateUnlocked;
   }, [snapshot.isCelebrateUnlocked]);
+
+  // Live Midnight Arrival Moment: when a visitor watches 11:59:59 PM -> 12:00:00 AM turn
+  // into Celebration Day live, perform a non-spoiler dual-ring glow sweep + subtle chime
+  // as the Celebrate button gracefully reveals (never spoils the upcoming color before Guess!).
+  useEffect(() => {
+    if (!isHydrated) return;
+    const prevMode = prevLiveModeRef.current;
+    prevLiveModeRef.current = snapshot.mode;
+
+    if (prevMode === "normal" && snapshot.mode === "celebration") {
+      setIsMidnightBtnEntering(true);
+      const raf = requestAnimationFrame(() => {
+        requestAnimationFrame(() => setIsMidnightBtnEntering(false));
+      });
+      cinematicAudio.playMidnightArrivalChime();
+      ringGlowCounterRef.current += 1;
+      setRingGlowCommand({
+        id: ringGlowCounterRef.current,
+        target: "both",
+      });
+      setActiveGlowingName("both");
+      if (wordmarkGlowTimerRef.current) {
+        clearTimeout(wordmarkGlowTimerRef.current);
+      }
+      wordmarkGlowTimerRef.current = setTimeout(() => {
+        setActiveGlowingName(null);
+      }, 2400);
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [isHydrated, snapshot.mode]);
 
   const dispatchCommand = useCallback(
     (
@@ -736,6 +782,7 @@ export function MilestoneExperience() {
   // (revealing once in Phase 4 at ~2.16s, NEVER replaying on modal close), as well as during
   // Guess the Color, ALL evolutions, and while the Celebration Modal is open.
   const isCinematicHudHidden =
+    isCleanWallpaperMode ||
     !hasEntranceHudRevealed ||
     isGuessOverlayOpen ||
     isEvolutionActive ||
@@ -761,6 +808,25 @@ export function MilestoneExperience() {
   const modalCountdown = isCelebration ? snapshot.countdown : ZERO_COUNTDOWN;
   const modalEdition = devOverrideEdition ?? calendarTargetEdition;
   const modalGuessRecord = lockedModalGuessRecord ?? activeGuessRecord;
+
+  // Normal-day watch-dial signature & exact Manila Days Together (strictly omitted on Celebration Day)
+  const daysTogether = useMemo(
+    () =>
+      isHydrated
+        ? computeDaysTogether(snapshot.zonedNow, MILESTONE_CONFIG)
+        : null,
+    [isHydrated, snapshot.zonedNow]
+  );
+  const sinceDateLabel = useMemo(
+    () => formatStartDateShortUpper(MILESTONE_CONFIG),
+    []
+  );
+  const normalEditionEngraving = useMemo(() => {
+    if (!isHydrated || isCelebration) return null;
+    const edMonth = getMonthName(snapshot.activeEdition.month).toUpperCase();
+    const edLabel = displayedEdition.swatchLabel.toUpperCase();
+    return edMonth ? `${edMonth} EDITION  ·  ${edLabel}` : edLabel;
+  }, [isHydrated, isCelebration, snapshot.activeEdition.month, displayedEdition.swatchLabel]);
 
   return (
     <div
@@ -895,10 +961,13 @@ export function MilestoneExperience() {
 
         <div
           className={`${
-            hasEntranceHudRevealed ? "pointer-events-auto" : "pointer-events-none"
+            hasEntranceHudRevealed && !isCleanWallpaperMode
+              ? "pointer-events-auto"
+              : "pointer-events-none"
           } flex items-center gap-0.5 -mr-2.5 transition-opacity duration-500`}
           style={{
-            opacity: hasEntranceHudRevealed ? 1 : 0,
+            opacity: hasEntranceHudRevealed && !isCleanWallpaperMode ? 1 : 0,
+            visibility: isCleanWallpaperMode ? "hidden" : "visible",
           }}
         >
           <button
@@ -945,41 +1014,55 @@ export function MilestoneExperience() {
           visibility: isHudVisibilityRemoved ? "hidden" : "visible",
         }}
       >
-        <div className="flex flex-col items-center mt-2 sm:mt-6 md:mt-8">
+        <div
+          className={`flex flex-col items-center ${
+            snapshot.isCelebrateUnlocked ? "mt-2 sm:mt-6 md:mt-8" : "mt-0"
+          }`}
+        >
           <CountdownReadout
             mode={snapshot.mode}
             milestone={snapshot.milestone}
             countdown={snapshot.countdown}
+            daysTogether={daysTogether}
+            sinceDateLabel={sinceDateLabel}
+            editionEngraving={normalEditionEngraving}
             isHidden={isCinematicHudHidden}
           />
 
-          <div
-            className={`${
-              isCinematicHudHidden || isReplaySequenceRunning
-                ? "pointer-events-none"
-                : "pointer-events-auto"
-            } mt-5 sm:mt-9 md:mt-12 will-change-[opacity,transform,filter]`}
-            style={{
-              transitionProperty: "opacity, transform, filter",
-              transitionDuration: isCinematicHudHidden ? "360ms" : "700ms",
-              transitionDelay: isCinematicHudHidden ? "130ms" : "430ms",
-              transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-              opacity: isCinematicHudHidden ? 0 : 1,
-              transform: isCinematicHudHidden
-                ? "translateY(12px) scale(0.96)"
-                : "translateY(0px) scale(1)",
-              filter: isCinematicHudHidden ? "blur(7px)" : "blur(0px)",
-            }}
-          >
-            <CelebrateCrownButton
-              ref={celebrateButtonRef}
-              isUnlocked={snapshot.isCelebrateUnlocked}
-              isSequenceBusy={isReplaySequenceRunning || isEvolutionActive}
-              isHidden={isCinematicHudHidden}
-              hasPlayedThisSession={isCurrentMilestoneRevealed}
-              onActivate={handleCelebrateButtonClick}
-            />
-          </div>
+          {/* Pure Clean Normal Mode: Celebrate CTA appears strictly when unlocked on Celebration Day */}
+          {snapshot.isCelebrateUnlocked ? (
+            <div
+              className={`${
+                isCinematicHudHidden || isReplaySequenceRunning
+                  ? "pointer-events-none"
+                  : "pointer-events-auto"
+              } mt-5 sm:mt-9 md:mt-12 will-change-[opacity,transform,filter]`}
+              style={{
+                transitionProperty: "opacity, transform, filter",
+                transitionDuration: isCinematicHudHidden ? "360ms" : "700ms",
+                transitionDelay: isCinematicHudHidden ? "130ms" : "430ms",
+                transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+                opacity: isCinematicHudHidden || isMidnightBtnEntering ? 0 : 1,
+                transform:
+                  isCinematicHudHidden || isMidnightBtnEntering
+                    ? "translateY(12px) scale(0.96)"
+                    : "translateY(0px) scale(1)",
+                filter:
+                  isCinematicHudHidden || isMidnightBtnEntering
+                    ? "blur(7px)"
+                    : "blur(0px)",
+              }}
+            >
+              <CelebrateCrownButton
+                ref={celebrateButtonRef}
+                isUnlocked={snapshot.isCelebrateUnlocked}
+                isSequenceBusy={isReplaySequenceRunning || isEvolutionActive}
+                isHidden={isCinematicHudHidden}
+                hasPlayedThisSession={isCurrentMilestoneRevealed}
+                onActivate={handleCelebrateButtonClick}
+              />
+            </div>
+          ) : null}
         </div>
       </main>
 

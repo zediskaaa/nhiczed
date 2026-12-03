@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { MILESTONE_CONFIG, type MilestoneSiteConfig } from "@/config/milestone.config";
 import {
+  computeDaysTogether,
   evaluateTimepieceState,
   formatOrdinal,
+  formatStartDateShortUpper,
   zonedWallClockToEpochMs,
 } from "@/lib/timepiece-engine";
 
@@ -176,5 +178,33 @@ describe("Manila Milestone Horological Countdown Engine", () => {
     expect(formatOrdinal(22)).toBe("22nd");
     expect(formatOrdinal(23)).toBe("23rd");
     expect(formatOrdinal(111)).toBe("111th");
+  });
+
+  it("computes exact Asia/Manila calendar days together since Oct 3, 2025", () => {
+    expect(formatStartDateShortUpper(MILESTONE_CONFIG)).toBe("OCT 3, 2025");
+
+    const oct3_2026 = evaluateTimepieceState(
+      zonedWallClockToEpochMs(
+        { year: 2026, month: 10, day: 3, hour: 12, minute: 0, second: 0 },
+        "Asia/Manila"
+      )
+    );
+    expect(computeDaysTogether(oct3_2026.zonedNow)).toBe(365);
+
+    const dec3_2026 = evaluateTimepieceState(
+      zonedWallClockToEpochMs(
+        { year: 2026, month: 12, day: 3, hour: 23, minute: 30, second: 0 },
+        "Asia/Manila"
+      )
+    );
+    expect(computeDaysTogether(dec3_2026.zonedNow)).toBe(426);
+
+    const dec4_2026 = evaluateTimepieceState(
+      zonedWallClockToEpochMs(
+        { year: 2026, month: 12, day: 4, hour: 0, minute: 0, second: 1 },
+        "Asia/Manila"
+      )
+    );
+    expect(computeDaysTogether(dec4_2026.zonedNow)).toBe(427);
   });
 });

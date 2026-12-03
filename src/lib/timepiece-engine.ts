@@ -128,6 +128,45 @@ const MONTH_NAMES = [
   "December",
 ] as const;
 
+/**
+ * Returns the full English month name for 1-based month [1..12].
+ */
+export function getMonthName(month: number): string {
+  return MONTH_NAMES[month - 1] ?? "";
+}
+
+/**
+ * Computes exact completed calendar days together in the configured timezone
+ * from `(relationshipStartYear, anniversaryMonth, milestoneDay)` to `zonedNow`.
+ * Pure & deterministic — zero host-timezone or DST drift.
+ */
+export function computeDaysTogether(
+  zonedNow: ZonedDateParts,
+  config: MilestoneSiteConfig = MILESTONE_CONFIG
+): number | null {
+  if (config.relationshipStartYear === null) return null;
+  const startUtc = Date.UTC(
+    config.relationshipStartYear,
+    config.anniversaryMonth - 1,
+    config.milestoneDay
+  );
+  const nowUtc = Date.UTC(zonedNow.year, zonedNow.month - 1, zonedNow.day);
+  const diffDays = Math.floor((nowUtc - startUtc) / 86_400_000);
+  return diffDays >= 0 ? diffDays : null;
+}
+
+/**
+ * Formats the relationship start date in concise uppercase horological form (e.g. "OCT 3, 2025").
+ */
+export function formatStartDateShortUpper(
+  config: MilestoneSiteConfig = MILESTONE_CONFIG
+): string | null {
+  if (config.relationshipStartYear === null) return null;
+  const fullMonth = MONTH_NAMES[config.anniversaryMonth - 1];
+  if (!fullMonth) return null;
+  return `${fullMonth.slice(0, 3).toUpperCase()} ${config.milestoneDay}, ${config.relationshipStartYear}`;
+}
+
 // Cache Intl.DateTimeFormat instances by timezone for fast per-second lookups
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
 
