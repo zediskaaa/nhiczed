@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { DerivedCelebrationTheme } from "@/editions/theme-bridge";
 import type { SculptureEdition } from "@/editions/types";
 import { cinematicAudio } from "@/lib/cinematic-audio";
@@ -15,11 +15,18 @@ interface MilestoneNumberRevealProps {
   revealKey: number;
 }
 
+interface DigitSlot {
+  index: number;
+  prevChar: string;
+  currChar: string;
+  changed: boolean;
+}
+
 /**
- * Glyph-Clipped Metallic Milestone Number Reveal (`13th` -> `14th`, `1st` -> `2nd`, `21st` -> `22nd`).
- * Uses an invisible full-width sizer with generous horizontal breathing room so neither digits
- * nor dynamic ordinal suffixes (`st`, `nd`, `rd`, `th`) are ever clipped by the vertical roll mask,
- * and strictly clips the moving metallic highlight to the exact text glyphs via `background-clip: text`.
+ * Per-Digit Mechanical Odometer Milestone Reveal (`13th` -> `14th`, `20th` -> `21st`, `9th` -> `10th`).
+ * Only digits (and ordinal suffixes) that actually change roll vertically; matching digits
+ * remain completely stationary like a precision horological date wheel, with glyph-clipped
+ * metallic sheen (`background-clip: text`) and zero suffix clipping.
  */
 export function MilestoneNumberReveal({
   previousNumber,
@@ -40,11 +47,7 @@ export function MilestoneNumberReveal({
   );
 
   useEffect(() => {
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    if (!canRoll || prefersReduced) {
+    if (!canRoll) {
       setStage("sheen");
       cinematicAudio.playMilestoneRevealSignature(activeEdition);
       return;
@@ -52,14 +55,16 @@ export function MilestoneNumberReveal({
 
     setStage("previous");
 
+    // Let the modal finish entering (~640ms) and pause clearly on the previous numeral (e.g. 13th)
+    // before rolling only the changing digit(s) up into the new milestone (e.g. 3 -> 4).
     const rollTimer = setTimeout(() => {
       setStage("rolling");
       cinematicAudio.playMilestoneRevealSignature(activeEdition);
-    }, 520);
+    }, 950);
 
     const sheenTimer = setTimeout(() => {
       setStage("sheen");
-    }, 1080);
+    }, 1720);
 
     return () => {
       clearTimeout(rollTimer);
@@ -67,6 +72,28 @@ export function MilestoneNumberReveal({
     };
   }, [canRoll, activeEdition, revealKey]);
 
+  const digitSlots = useMemo<DigitSlot[]>(() => {
+    const currStr = String(currentNumber);
+    const prevStr = canRoll && previousNumber !== null ? String(previousNumber) : currStr;
+    const maxLen = Math.max(currStr.length, prevStr.length);
+    const paddedCurr = currStr.padStart(maxLen, " ");
+    const paddedPrev = prevStr.padStart(maxLen, " ");
+
+    const slots: DigitSlot[] = [];
+    for (let i = 0; i < maxLen; i++) {
+      const p = paddedPrev[i] === " " ? "" : paddedPrev[i];
+      const c = paddedCurr[i] === " " ? "" : paddedCurr[i];
+      slots.push({
+        index: i,
+        prevChar: p,
+        currChar: c,
+        changed: canRoll && p !== c,
+      });
+    }
+    return slots;
+  }, [canRoll, previousNumber, currentNumber]);
+
+  const suffixChanged = canRoll && previousSuffix !== ordinalSuffix;
   const hasRolled = stage === "rolling" || stage === "sheen";
 
   const glyphBackgroundImage = `linear-gradient(112deg, transparent 0%, transparent 38%, rgba(255, 255, 255, 0.92) 49%, rgba(255, 255, 255, 0.98) 51%, transparent 62%, transparent 100%), ${theme.numeralGradientCss}`;
@@ -81,66 +108,125 @@ export function MilestoneNumberReveal({
     color: "transparent",
   };
 
+  const sheenClass = stage === "sheen" ? "animate-glyph-sheen" : "";
+
   return (
     <div
       className="relative inline-flex items-center justify-center select-none py-1"
       aria-label={`${currentNumber}${ordinalSuffix}`}
     >
-      {/* Vertical-only roll mask sized generously to fit the complete number + suffix with zero clipping */}
-      <div className="relative overflow-hidden px-5 h-[1.12em] leading-[1.08] text-[clamp(4.5rem,14vw,6.6rem)] font-extralight tracking-[-0.03em] tabular-nums">
-        {/* Invisible sizer guarantees full horizontal width for both digits and 2-letter suffix (`th`, `nd`, `st`, `rd`) */}
-        <span
-          aria-hidden="true"
-          className="invisible inline-flex items-start whitespace-nowrap"
-        >
-          <span>{currentNumber}</span>
-          <span className="text-[0.3em] leading-none font-light tracking-[0.03em] ml-[0.12em] mt-[0.42em]">
+      {/* Vertical-only roll mask with locked geometry & zero subpixel shift */}
+      <div
+        className="relative inline-flex items-start justify-center overflow-hidden px-5 h-[1.12em] leading-[1.08] text-[clamp(4.5rem,14vw,6.6rem)] font-extralight tracking-[-0.03em] tabular-nums whitespace-nowrap"
+        style={{ transform: "translateZ(0)" }}
+      >
+        {/* Per-Digit Mechanical Wheel Columns: Identical box metrics for static & rolling digits */}
+        {digitSlots.map((slot) => {
+          if (!slot.changed) {
+            return (
+              <span
+                key={`static-${slot.index}`}
+                className="relative inline-flex items-start justify-center h-[1.12em]"
+                style={{ transform: "translateZ(0)" }}
+              >
+                <span className={`inline-block ${sheenClass}`} style={glyphStyle}>
+                  {slot.currChar}
+                </span>
+              </span>
+            );
+          }
+
+          return (
+            <span
+              key={`roll-${slot.index}`}
+              className="relative inline-flex items-start justify-center h-[1.12em]"
+              style={{ transform: "translateZ(0)" }}
+            >
+              {/* Invisible sizer locks exact tabular column width */}
+              <span aria-hidden="true" className="invisible inline-block">
+                {slot.currChar || slot.prevChar}
+              </span>
+
+              {/* Previous digit rolls smoothly upward and out */}
+              {slot.prevChar ? (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-0 flex items-start justify-center transition-all duration-[760ms] will-change-transform"
+                  style={{
+                    transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+                    transform: hasRolled
+                      ? "translate3d(0, -112%, 0)"
+                      : "translate3d(0, 0%, 0)",
+                    opacity: hasRolled ? 0 : 0.68,
+                    color: theme.accentCoreHex,
+                  }}
+                >
+                  {slot.prevChar}
+                </span>
+              ) : null}
+
+              {/* New digit rolls smoothly up into place */}
+              {slot.currChar ? (
+                <span
+                  className="absolute inset-0 flex items-start justify-center transition-all duration-[820ms] will-change-transform"
+                  style={{
+                    transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)",
+                    transform: hasRolled
+                      ? "translate3d(0, 0%, 0)"
+                      : "translate3d(0, 112%, 0)",
+                    opacity: hasRolled ? 1 : 0,
+                  }}
+                >
+                  <span className={`inline-block ${sheenClass}`} style={glyphStyle}>
+                    {slot.currChar}
+                  </span>
+                </span>
+              ) : null}
+            </span>
+          );
+        })}
+
+        {/* Ordinal Suffix ("st", "nd", "rd", "th"): stays stationary when unchanged */}
+        {!suffixChanged ? (
+          <span
+            className={`inline-block text-[0.3em] leading-none font-light tracking-[0.03em] ml-[0.12em] mt-[0.42em] ${sheenClass}`}
+            style={glyphStyle}
+          >
             {ordinalSuffix}
           </span>
-        </span>
-
-        {/* Previous Milestone Number + Previous Ordinal Suffix exits smoothly upward */}
-        {canRoll ? (
-          <span
-            aria-hidden="true"
-            className="absolute inset-0 flex items-start justify-center whitespace-nowrap transition-all duration-[760ms]"
-            style={{
-              transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-              transform: hasRolled ? "translateY(-112%)" : "translateY(0%)",
-              opacity: hasRolled ? 0 : 0.56,
-              color: theme.accentCoreHex,
-            }}
-          >
-            <span>{previousNumber}</span>
+        ) : (
+          <span className="relative inline-block text-[0.3em] leading-none font-light tracking-[0.03em] ml-[0.12em] mt-[0.42em] h-[1.3em]">
+            <span aria-hidden="true" className="invisible inline-block">
+              {ordinalSuffix}
+            </span>
             {previousSuffix ? (
-              <span className="text-[0.3em] leading-none font-light tracking-[0.03em] ml-[0.12em] mt-[0.42em]">
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 flex items-start justify-center transition-all duration-[760ms]"
+                style={{
+                  transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+                  transform: hasRolled ? "translateY(-130%)" : "translateY(0%)",
+                  opacity: hasRolled ? 0 : 0.68,
+                  color: theme.accentCoreHex,
+                }}
+              >
                 {previousSuffix}
               </span>
             ) : null}
-          </span>
-        ) : null}
-
-        {/* Current Sculpted Metallic Number + Dynamic Ordinal Suffix (`st`, `nd`, `rd`, `th`) */}
-        <span
-          className="absolute inset-0 flex items-start justify-center whitespace-nowrap transition-all duration-[820ms]"
-          style={{
-            transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)",
-            transform: hasRolled ? "translateY(0%)" : "translateY(112%)",
-            opacity: hasRolled ? 1 : 0,
-          }}
-        >
-          <span
-            className={`inline-flex items-start whitespace-nowrap ${
-              stage === "sheen" ? "animate-glyph-sheen" : ""
-            }`}
-            style={glyphStyle}
-          >
-            <span>{currentNumber}</span>
-            <span className="text-[0.3em] leading-none font-light tracking-[0.03em] ml-[0.12em] mt-[0.42em]">
-              {ordinalSuffix}
+            <span
+              className="absolute inset-0 flex items-start justify-center transition-all duration-[820ms]"
+              style={{
+                transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)",
+                transform: hasRolled ? "translateY(0%)" : "translateY(130%)",
+                opacity: hasRolled ? 1 : 0,
+              }}
+            >
+              <span className={`inline-block ${sheenClass}`} style={glyphStyle}>
+                {ordinalSuffix}
+              </span>
             </span>
           </span>
-        </span>
+        )}
       </div>
     </div>
   );

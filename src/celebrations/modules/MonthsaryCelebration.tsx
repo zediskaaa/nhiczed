@@ -26,19 +26,11 @@ export function MonthsaryCelebration({
   const [isCloseHovered, setIsCloseHovered] = useState(false);
 
   useEffect(() => {
-    const reduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) {
-      setStepStage(4);
-      return;
-    }
-
     setStepStage(0);
     const t1 = setTimeout(() => setStepStage(1), 80); // Date overline
-    const t2 = setTimeout(() => setStepStage(2), 920); // Happy Monthsary as numeral settles
-    const t3 = setTimeout(() => setStepStage(3), 1240); // Relationship duration
-    const t4 = setTimeout(() => setStepStage(4), 1560); // Celebrate Again button enters last
+    const t2 = setTimeout(() => setStepStage(2), 1350); // Happy Monthsary as new digit lands
+    const t3 = setTimeout(() => setStepStage(3), 1680); // Relationship duration & Guess Result
+    const t4 = setTimeout(() => setStepStage(4), 2020); // Celebrate Again button enters last
 
     return () => {
       clearTimeout(t1);

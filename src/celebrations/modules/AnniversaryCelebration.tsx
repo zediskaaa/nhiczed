@@ -26,19 +26,11 @@ export function AnniversaryCelebration({
   const [isCloseHovered, setIsCloseHovered] = useState(false);
 
   useEffect(() => {
-    const reduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) {
-      setStepStage(4);
-      return;
-    }
-
     setStepStage(0);
     const t1 = setTimeout(() => setStepStage(1), 90);
-    const t2 = setTimeout(() => setStepStage(2), 960);
-    const t3 = setTimeout(() => setStepStage(3), 1300);
-    const t4 = setTimeout(() => setStepStage(4), 1640);
+    const t2 = setTimeout(() => setStepStage(2), 1380);
+    const t3 = setTimeout(() => setStepStage(3), 1720);
+    const t4 = setTimeout(() => setStepStage(4), 2060);
 
     return () => {
       clearTimeout(t1);

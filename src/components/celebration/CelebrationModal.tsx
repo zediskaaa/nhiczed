@@ -168,8 +168,8 @@ export function CelebrationModal({
           WebkitBackdropFilter: "blur(24px) saturate(125%)",
           opacity: showSurface ? 1 : 0,
           transform: showSurface
-            ? "translateY(0px) scale(1)"
-            : "translateY(18px) scale(0.985)",
+            ? "translateY(0px)"
+            : "translateY(10px)",
         }}
       >
         {/* Directional Top Rim Glass Refraction Glint */}
