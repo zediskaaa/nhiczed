@@ -1,0 +1,741 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import * as THREE from "three";
+import type {
+  RingGlowCommand,
+  SculptureSequenceCommand,
+} from "@/components/three/IntertwinedRingsScene";
+import type { SculptureEdition } from "@/editions/types";
+import {
+  INNER_RING_SPEC,
+  OUTER_RING_SPEC,
+  SCULPTURE_CAD_SPEC,
+  evalRingSpinePoint,
+  type ArchitecturalRingSpec,
+} from "@/lib/sculpture-geometry";
+import {
+  InterlockedSculpturePhysics,
+  type SculptureInteractionState,
+} from "@/lib/sculpture-physics";
+
+interface SculptureCanvas2DFallbackProps {
+  activeEdition: SculptureEdition;
+  sequenceCommand?: SculptureSequenceCommand | null;
+  ringGlowCommand?: RingGlowCommand | null;
+  isCelebratingModalOpen: boolean;
+  onEntranceHudReady?: () => void;
+  onEntranceComplete?: () => void;
+  onRevealReady?: (
+    commandId: number,
+    kind: SculptureSequenceCommand["kind"],
+    openModalOnReveal: boolean
+  ) => void;
+  onSequenceComplete?: (
+    commandId: number,
+    kind: SculptureSequenceCommand["kind"]
+  ) => void;
+}
+
+interface SegmentDrawItem {
+  ringId: "zed" | "nhic";
+  depth: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  widthPx: number;
+  nx: number;
+  ny: number;
+  lightFactor: number;
+  specular: number;
+  rim: number;
+  loopAngle: number;
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace("#", "").trim();
+  const full =
+    clean.length === 3
+      ? clean
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : clean.padEnd(6, "0").slice(0, 6);
+  const num = parseInt(full, 16);
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+function rgbStr(
+  r: number,
+  g: number,
+  b: number,
+  a = 1
+): string {
+  const cr = Math.min(255, Math.max(0, Math.round(r)));
+  const cg = Math.min(255, Math.max(0, Math.round(g)));
+  const cb = Math.min(255, Math.max(0, Math.round(b)));
+  return a >= 0.999 ? `rgb(${cr},${cg},${cb})` : `rgba(${cr},${cg},${cb},${a.toFixed(3)})`;
+}
+
+function mixRgb(
+  a: [number, number, number],
+  b: [number, number, number],
+  t: number
+): [number, number, number] {
+  const k = Math.min(1, Math.max(0, t));
+  return [
+    a[0] + (b[0] - a[0]) * k,
+    a[1] + (b[1] - a[1]) * k,
+    a[2] + (b[2] - a[2]) * k,
+  ];
+}
+
+/**
+ * Interactive 60fps 3D-Projected HTML5 Canvas Metallic Renderer
+ * ----------------------------------------------------------------------------
+ * Activates automatically ONLY when a browser/device strictly blocks WebGL2
+ * (e.g. Brave iOS strict Shields, iOS Lockdown Mode, or older iPadOS < 15).
+ *
+ * Uses the EXACT shared Option IV CAD geometry (`OUTER_RING_SPEC`, `INNER_RING_SPEC`)
+ * and 120Hz `InterlockedSculpturePhysics` engine so iOS users still experience:
+ *   • True 3D Hopf over/under depth-sorted interlocking rings
+ *   • Multi-pass studio metallic lighting, specular crests & brushed rim highlights
+ *   • Continuous clockwise orbital flow matching the Motion Diagram
+ *   • Full 3D touch-drag rotation with smooth inertial release
+ *   • Interactive ZED / NHIC wordmark glow highlights
+ */
+export function SculptureCanvas2DFallback({
+  activeEdition,
+  sequenceCommand = null,
+  ringGlowCommand = null,
+  isCelebratingModalOpen,
+  onEntranceHudReady,
+  onEntranceComplete,
+  onRevealReady,
+  onSequenceComplete,
+}: SculptureCanvas2DFallbackProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [cursorMode, setCursorMode] = useState<"grab" | "grabbing">("grab");
+
+  const propsRef = useRef({
+    activeEdition,
+    sequenceCommand,
+    ringGlowCommand,
+    isCelebratingModalOpen,
+    onEntranceHudReady,
+    onEntranceComplete,
+    onRevealReady,
+    onSequenceComplete,
+  });
+
+  useEffect(() => {
+    propsRef.current = {
+      activeEdition,
+      sequenceCommand,
+      ringGlowCommand,
+      isCelebratingModalOpen,
+      onEntranceHudReady,
+      onEntranceComplete,
+      onRevealReady,
+      onSequenceComplete,
+    };
+  }, [
+    activeEdition,
+    sequenceCommand,
+    ringGlowCommand,
+    isCelebratingModalOpen,
+    onEntranceHudReady,
+    onEntranceComplete,
+    onRevealReady,
+    onSequenceComplete,
+  ]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    // Reveal HUD cleanly after a brief poetic 650ms fade-in (never stalls 3.4s)
+    const hudTimer = setTimeout(() => {
+      propsRef.current.onEntranceHudReady?.();
+    }, 520);
+    const doneTimer = setTimeout(() => {
+      propsRef.current.onEntranceComplete?.();
+    }, 1100);
+
+    const physics = new InterlockedSculpturePhysics(SCULPTURE_CAD_SPEC);
+    let interactionState: SculptureInteractionState = "ambient";
+    let activePointerId: number | null = null;
+    let lastX = 0;
+    let lastY = 0;
+    let lastDragTime = performance.now();
+    const pointerNdc = { x: 0, y: 0 };
+
+    const updateSize = () => {
+      const parent = canvas.parentElement;
+      const w = parent?.clientWidth || window.innerWidth;
+      const h = parent?.clientHeight || window.innerHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.round(w * dpr));
+      canvas.height = Math.max(1, Math.round(h * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    updateSize();
+
+    const resizeObserver = new ResizeObserver(updateSize);
+    if (canvas.parentElement) resizeObserver.observe(canvas.parentElement);
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      if (propsRef.current.isCelebratingModalOpen) return;
+      activePointerId = e.pointerId;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      lastDragTime = performance.now();
+      physics.beginGrab();
+      interactionState = "grabbed";
+      setCursorMode("grabbing");
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic event errors
+      }
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        pointerNdc.x = THREE.MathUtils.clamp(
+          ((e.clientX - rect.left) / rect.width) * 2 - 1,
+          -1,
+          1
+        );
+        pointerNdc.y = THREE.MathUtils.clamp(
+          -(((e.clientY - rect.top) / rect.height) * 2 - 1),
+          -1,
+          1
+        );
+      }
+      if (
+        (interactionState !== "grabbed" && interactionState !== "dragging") ||
+        (activePointerId !== null && e.pointerId !== activePointerId)
+      ) {
+        return;
+      }
+      const now = performance.now();
+      const dtSec = Math.max(0.004, Math.min(0.05, (now - lastDragTime) / 1000));
+      lastDragTime = now;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      interactionState = "dragging";
+      physics.applyDragDelta(dx, dy, dtSec);
+    };
+
+    const finishDrag = (e?: PointerEvent) => {
+      if (interactionState !== "grabbed" && interactionState !== "dragging") return;
+      if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
+      const id = activePointerId;
+      activePointerId = null;
+      physics.releaseGrab();
+      interactionState = "released";
+      setCursorMode("grab");
+      if (id !== null) {
+        try {
+          if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+        } catch {
+          // Ignore
+        }
+      }
+    };
+
+    canvas.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    window.addEventListener("pointerup", finishDrag);
+    window.addEventListener("pointercancel", finishDrag);
+
+    // Reusable 3D math scratch objects (zero per-frame GC churn)
+    const groupMat = new THREE.Matrix4();
+    const ringMat = new THREE.Matrix4();
+    const worldMat = new THREE.Matrix4();
+    const normalMat = new THREE.Matrix3();
+    const unitScale = new THREE.Vector3(1, 1, 1);
+
+    const keyDir = new THREE.Vector3(-0.48, 0.68, 0.56).normalize();
+    const rimDir = new THREE.Vector3(0.68, -0.32, 0.66).normalize();
+    const viewDir = new THREE.Vector3(0, 0, 1);
+    const halfKey = new THREE.Vector3().addVectors(keyDir, viewDir).normalize();
+    const halfRim = new THREE.Vector3().addVectors(rimDir, viewDir).normalize();
+
+    const pC = new THREE.Vector3();
+    const pP = new THREE.Vector3();
+    const pN = new THREE.Vector3();
+    const tan = new THREE.Vector3();
+    const n2 = new THREE.Vector3();
+    const wPos = new THREE.Vector3();
+    const wTan = new THREE.Vector3();
+    const wRad = new THREE.Vector3();
+    const wBin = new THREE.Vector3();
+    const surfNorm = new THREE.Vector3();
+
+    let ambientPhase = 0;
+    let lastNow = performance.now();
+    let fadeAlpha = 0;
+    let appliedGlowId = -1;
+    let appliedCmdId = -1;
+    let activeSeq: {
+      id: number;
+      kind: SculptureSequenceCommand["kind"];
+      openModal: boolean;
+      elapsed: number;
+      duration: number;
+      revealFired: boolean;
+      fromEd: SculptureEdition;
+      toEd: SculptureEdition;
+    } | null = null;
+    let zedGlowElapsed = -1;
+    let nhicGlowElapsed = -1;
+    let rafId: number | null = null;
+
+    // Smooth color transitions when changing monthly editions
+    let smoothPrimary = hexToRgb(propsRef.current.activeEdition.primaryMaterial.color);
+    let smoothPrimarySheen = hexToRgb(
+      propsRef.current.activeEdition.primaryMaterial.attenuationOrSheenColor
+    );
+    let smoothSecondary = hexToRgb(propsRef.current.activeEdition.secondaryMaterial.color);
+    let smoothSecondarySheen = hexToRgb(
+      propsRef.current.activeEdition.secondaryMaterial.attenuationOrSheenColor
+    );
+
+    const SEGMENTS_OUTER = 112;
+    const SEGMENTS_INNER = 96;
+    const drawList: SegmentDrawItem[] = [];
+
+    const renderFrame = (now: number) => {
+      rafId = requestAnimationFrame(renderFrame);
+
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
+      lastNow = now;
+      fadeAlpha = Math.min(1, fadeAlpha + dt * 1.35);
+
+      const {
+        activeEdition: ed,
+        sequenceCommand: seqCmd,
+        ringGlowCommand: glowCmd,
+        isCelebratingModalOpen: modalOpen,
+        onRevealReady: revealCb,
+        onSequenceComplete: completeCb,
+      } = propsRef.current;
+
+      // Support full Celebrate / Guess / Celebrate Again flow cleanly even when WebGL2 is blocked
+      if (seqCmd && seqCmd.id > appliedCmdId) {
+        appliedCmdId = seqCmd.id;
+        if (seqCmd.kind === "snap") {
+          activeSeq = null;
+          completeCb?.(seqCmd.id, "snap");
+        } else {
+          activeSeq = {
+            id: seqCmd.id,
+            kind: seqCmd.kind,
+            openModal: seqCmd.openModalOnReveal ?? seqCmd.kind === "replay-full",
+            elapsed: 0,
+            duration: 2.2,
+            revealFired: false,
+            fromEd: seqCmd.fromEdition,
+            toEd: seqCmd.toEdition,
+          };
+          zedGlowElapsed = 0;
+          nhicGlowElapsed = 0;
+        }
+      }
+
+      let seqYaw = 0;
+      let seqPitch = 0;
+      let displayEd = ed;
+      if (activeSeq) {
+        activeSeq.elapsed += dt;
+        const u = Math.min(1, activeSeq.elapsed / activeSeq.duration);
+        const eased = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+        seqYaw = Math.sin(eased * Math.PI) * 1.15;
+        seqPitch = Math.sin(eased * Math.PI) * 0.28;
+        displayEd = u < 0.48 ? activeSeq.fromEd : activeSeq.toEd;
+
+        if (!activeSeq.revealFired && u >= 0.88) {
+          activeSeq.revealFired = true;
+          revealCb?.(activeSeq.id, activeSeq.kind, activeSeq.openModal);
+        }
+        if (u >= 1) {
+          const doneId = activeSeq.id;
+          const doneKind = activeSeq.kind;
+          activeSeq = null;
+          completeCb?.(doneId, doneKind);
+        }
+      }
+
+      if (glowCmd && glowCmd.id > appliedGlowId) {
+        appliedGlowId = glowCmd.id;
+        if (glowCmd.target === "zed" || glowCmd.target === "both") zedGlowElapsed = 0;
+        if (glowCmd.target === "nhic" || glowCmd.target === "both") nhicGlowElapsed = 0;
+      }
+
+      if (zedGlowElapsed >= 0) {
+        zedGlowElapsed += dt;
+        if (zedGlowElapsed >= 2.2) zedGlowElapsed = -1;
+      }
+      if (nhicGlowElapsed >= 0) {
+        nhicGlowElapsed += dt;
+        if (nhicGlowElapsed >= 2.2) nhicGlowElapsed = -1;
+      }
+
+      const evalGlow = (elapsed: number) => {
+        if (elapsed < 0 || elapsed >= 2.2) return { power: 0, sweep: 0 };
+        const u = elapsed / 2.2;
+        const att = Math.min(1, u / 0.16);
+        const dec = u <= 0.35 ? 1 : Math.pow(1 - (u - 0.35) / 0.65, 2.0);
+        return {
+          power: att * att * (3 - 2 * att) * dec,
+          sweep: -Math.PI * 0.4 + (1 - Math.pow(1 - u, 2.2)) * Math.PI * 2.1,
+        };
+      };
+      const zedGlow = evalGlow(zedGlowElapsed);
+      const nhicGlow = evalGlow(nhicGlowElapsed);
+
+      if (
+        (interactionState === "released" || interactionState === "returning-to-ambient") &&
+        physics.isSettledInAmbient()
+      ) {
+        interactionState = modalOpen ? "celebration" : "ambient";
+      } else if (interactionState === "ambient" && modalOpen) {
+        interactionState = "celebration";
+      } else if (interactionState === "celebration" && !modalOpen) {
+        interactionState = "ambient";
+      }
+
+      if (interactionState === "ambient" || interactionState === "celebration") {
+        ambientPhase += dt * (modalOpen ? 1.2 : 1.0);
+      }
+
+      const kin = ed.kinematics;
+      const physOut = physics.step({
+        dt,
+        state: interactionState,
+        ambientPhase,
+        orbitSpeed: kin.orbitSpeed,
+        yawAmplitude: kin.yawAmplitude,
+        pitchAmplitude: kin.pitchAmplitude,
+        independentPulseSpeed: kin.independentPulseSpeed,
+        floatAmplitude: kin.floatAmplitude,
+        motionScale: 1,
+        pointerX: pointerNdc.x,
+        pointerY: pointerNdc.y,
+        cinematicGroupYaw: seqYaw,
+        cinematicGroupPitch: seqPitch,
+        cinematicRingSpreadZ: activeSeq ? 0.16 : 0,
+        cinematicRingTiltDelta: activeSeq ? 0.14 : 0,
+      });
+
+      const parent = canvas.parentElement;
+      const w = parent?.clientWidth || window.innerWidth;
+      const h = parent?.clientHeight || window.innerHeight;
+      const aspect = w / Math.max(1, h);
+      const camZ = aspect < 0.65 ? 12.8 : aspect < 0.95 ? 10.4 : 7.55;
+      const focal = (h * 0.5) / Math.tan(THREE.MathUtils.degToRad(45 * 0.5));
+
+      // Smoothly lerp material colors on edition change
+      const colLerp = 1 - Math.exp(-5.0 * dt);
+      smoothPrimary = mixRgb(smoothPrimary, hexToRgb(displayEd.primaryMaterial.color), colLerp);
+      smoothPrimarySheen = mixRgb(
+        smoothPrimarySheen,
+        hexToRgb(displayEd.primaryMaterial.attenuationOrSheenColor),
+        colLerp
+      );
+      smoothSecondary = mixRgb(smoothSecondary, hexToRgb(displayEd.secondaryMaterial.color), colLerp);
+      smoothSecondarySheen = mixRgb(
+        smoothSecondarySheen,
+        hexToRgb(displayEd.secondaryMaterial.attenuationOrSheenColor),
+        colLerp
+      );
+
+      ctx.clearRect(0, 0, w, h);
+      ctx.save();
+      ctx.globalAlpha = fadeAlpha;
+
+      // Grounded soft studio contact shadow beneath the sculpture
+      const shadowY = h * 0.5 + (2.48 / camZ) * focal;
+      const shadowRx = Math.min(w * 0.28, (2.35 / camZ) * focal);
+      const shadowRy = Math.max(12, shadowRx * 0.14);
+      const shadowGrad = ctx.createRadialGradient(
+        w * 0.5,
+        shadowY,
+        shadowRx * 0.08,
+        w * 0.5,
+        shadowY,
+        shadowRx
+      );
+      shadowGrad.addColorStop(0, `rgba(0,0,0,${(ed.atmosphere.shadowOpacity * 0.85).toFixed(2)})`);
+      shadowGrad.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.save();
+      ctx.translate(w * 0.5, shadowY);
+      ctx.scale(1, shadowRy / Math.max(1, shadowRx));
+      ctx.fillStyle = shadowGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, shadowRx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Build 3D transforms & project both rings into depth-sorted metallic segments
+      groupMat.compose(physOut.groupPosition, physOut.groupQuaternion, unitScale);
+      drawList.length = 0;
+
+      const projectRing = (
+        spec: ArchitecturalRingSpec,
+        pose: { position: THREE.Vector3; quaternion: THREE.Quaternion },
+        segCount: number
+      ) => {
+        ringMat.compose(pose.position, pose.quaternion, unitScale);
+        worldMat.multiplyMatrices(groupMat, ringMat);
+        normalMat.setFromMatrix4(worldMat);
+
+        const pts: Array<{
+          x: number;
+          y: number;
+          z: number;
+          wPx: number;
+          nx: number;
+          ny: number;
+          light: number;
+          spec: number;
+          rim: number;
+          ang: number;
+        }> = [];
+        const eps = 1e-4;
+
+        for (let i = 0; i <= segCount; i++) {
+          const t = (i / segCount) * Math.PI * 2;
+          evalRingSpinePoint(t, spec.majorRadius, spec.minorRadius, spec.ovalFullness, pC);
+          evalRingSpinePoint(t - eps, spec.majorRadius, spec.minorRadius, spec.ovalFullness, pP);
+          evalRingSpinePoint(t + eps, spec.majorRadius, spec.minorRadius, spec.ovalFullness, pN);
+
+          tan.subVectors(pN, pP).normalize();
+          n2.set(tan.y, -tan.x, 0).normalize();
+
+          wPos.copy(pC).applyMatrix4(worldMat);
+          const dist = Math.max(1.2, camZ - wPos.z);
+          const persp = focal / dist;
+          const sx = w * 0.5 + wPos.x * persp;
+          const sy = h * 0.5 - wPos.y * persp;
+
+          wTan.copy(tan).applyMatrix3(normalMat).normalize();
+          wRad.copy(n2).applyMatrix3(normalMat).normalize();
+          wBin.set(0, 0, 1).applyMatrix3(normalMat).normalize();
+
+          const tLen = Math.hypot(wTan.x, -wTan.y) || 1;
+          const perpX = wTan.y / tLen;
+          const perpY = wTan.x / tLen;
+
+          // Apparent chamfered oblong ribbon half-width in screen space
+          const compW = Math.abs(wRad.x * perpX - wRad.y * perpY) * spec.halfWidth;
+          const compD = Math.abs(wBin.x * perpX - wBin.y * perpY) * spec.halfDepth;
+          const halfPx = Math.max(2.6, Math.hypot(compW, compD) * 1.06 * persp);
+
+          // Blended front-facing 3D metallic surface normal for studio shading
+          surfNorm
+            .copy(wRad)
+            .multiplyScalar(0.58)
+            .addScaledVector(wBin, wBin.z >= 0 ? 0.82 : -0.82)
+            .normalize();
+          if (surfNorm.z < 0) surfNorm.negate();
+
+          const ndotlKey = Math.max(0, surfNorm.dot(keyDir));
+          const ndotlRim = Math.max(0, surfNorm.dot(rimDir));
+          const specKey = Math.pow(Math.max(0, surfNorm.dot(halfKey)), 18);
+          const specRim = Math.pow(Math.max(0, surfNorm.dot(halfRim)), 14);
+          const fresnel = Math.pow(1 - Math.min(1, Math.abs(surfNorm.z)), 2.1);
+
+          pts.push({
+            x: sx,
+            y: sy,
+            z: wPos.z,
+            wPx: halfPx * 2,
+            nx: perpX,
+            ny: perpY,
+            light: 0.22 + ndotlKey * 0.68 + ndotlRim * 0.28,
+            spec: Math.min(1, specKey * 1.15 + specRim * 0.55),
+            rim: fresnel,
+            ang: t,
+          });
+        }
+
+        for (let i = 0; i < segCount; i++) {
+          const a = pts[i];
+          const b = pts[i + 1];
+          drawList.push({
+            ringId: spec.id,
+            depth: (a.z + b.z) * 0.5,
+            x1: a.x,
+            y1: a.y,
+            x2: b.x,
+            y2: b.y,
+            widthPx: (a.wPx + b.wPx) * 0.5,
+            nx: (a.nx + b.nx) * 0.5,
+            ny: (a.ny + b.ny) * 0.5,
+            lightFactor: (a.light + b.light) * 0.5,
+            specular: (a.spec + b.spec) * 0.5,
+            rim: (a.rim + b.rim) * 0.5,
+            loopAngle: a.ang,
+          });
+        }
+      };
+
+      projectRing(OUTER_RING_SPEC, physOut.ringA, SEGMENTS_OUTER);
+      projectRing(INNER_RING_SPEC, physOut.ringB, SEGMENTS_INNER);
+
+      // Strict back-to-front painter's sort -> authentic 3D Hopf over/under weave!
+      drawList.sort((a, b) => a.depth - b.depth);
+
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      for (let i = 0; i < drawList.length; i++) {
+        const seg = drawList[i];
+        const isOuter = seg.ringId === "zed";
+        const baseRgb = isOuter ? smoothPrimary : smoothSecondary;
+        const sheenRgb = isOuter ? smoothPrimarySheen : smoothSecondarySheen;
+        const glowState = isOuter ? zedGlow : nhicGlow;
+
+        let glowBoost = 0;
+        if (glowState.power > 0.005) {
+          const diff = Math.atan2(
+            Math.sin(seg.loopAngle - glowState.sweep),
+            Math.cos(seg.loopAngle - glowState.sweep)
+          );
+          const ribbon = Math.exp(-Math.pow(diff / 0.72, 2));
+          glowBoost = (0.28 + ribbon * 0.72) * glowState.power;
+        }
+
+        // Depth-aware studio contrast (far arcs slightly deeper obsidian, front arcs brighter)
+        const depthShade = THREE.MathUtils.clamp(0.76 + (seg.depth + 1.5) * 0.14, 0.55, 1.12);
+        const shade = Math.min(1.25, seg.lightFactor * depthShade);
+
+        const darkEdge: [number, number, number] = [
+          baseRgb[0] * 0.18,
+          baseRgb[1] * 0.18,
+          baseRgb[2] * 0.19,
+        ];
+        const bodyMid: [number, number, number] = [
+          baseRgb[0] * shade + sheenRgb[0] * (seg.rim * 0.22 + glowBoost * 0.42),
+          baseRgb[1] * shade + sheenRgb[1] * (seg.rim * 0.22 + glowBoost * 0.42),
+          baseRgb[2] * shade + sheenRgb[2] * (seg.rim * 0.22 + glowBoost * 0.42),
+        ];
+        const brightCrest = mixRgb(
+          sheenRgb,
+          [255, 252, 246],
+          Math.min(1, seg.specular * 0.75 + glowBoost * 0.55)
+        );
+
+        const hw = seg.widthPx * 0.5;
+
+        // Pass 1: Deep sculpted outer shadow silhouette (creates true 3D roundness & occlusion!)
+        ctx.strokeStyle = rgbStr(darkEdge[0], darkEdge[1], darkEdge[2], 0.96);
+        ctx.lineWidth = seg.widthPx;
+        ctx.beginPath();
+        ctx.moveTo(seg.x1, seg.y1);
+        ctx.lineTo(seg.x2, seg.y2);
+        ctx.stroke();
+
+        // Pass 2: Main brushed metallic body
+        ctx.strokeStyle = rgbStr(bodyMid[0], bodyMid[1], bodyMid[2], 0.96);
+        ctx.lineWidth = seg.widthPx * 0.74;
+        ctx.beginPath();
+        ctx.moveTo(seg.x1 - seg.nx * hw * 0.08, seg.y1 - seg.ny * hw * 0.08);
+        ctx.lineTo(seg.x2 - seg.nx * hw * 0.08, seg.y2 - seg.ny * hw * 0.08);
+        ctx.stroke();
+
+        // Pass 3: Anisotropic studio specular ridge highlight along the beveled upper crown
+        const crestAlpha = Math.min(0.95, 0.24 + seg.specular * 0.68 + glowBoost * 0.5);
+        ctx.strokeStyle = rgbStr(brightCrest[0], brightCrest[1], brightCrest[2], crestAlpha);
+        ctx.lineWidth = Math.max(1.4, seg.widthPx * (0.28 + seg.specular * 0.14));
+        ctx.beginPath();
+        ctx.moveTo(seg.x1 - seg.nx * hw * 0.24, seg.y1 - seg.ny * hw * 0.24);
+        ctx.lineTo(seg.x2 - seg.nx * hw * 0.24, seg.y2 - seg.ny * hw * 0.24);
+        ctx.stroke();
+
+        // Pass 4: Crisp outer rim catch-light
+        if (seg.rim > 0.25 || glowBoost > 0.08) {
+          ctx.strokeStyle = rgbStr(
+            sheenRgb[0] * 1.15,
+            sheenRgb[1] * 1.15,
+            sheenRgb[2] * 1.15,
+            Math.min(0.68, seg.rim * 0.34 + glowBoost * 0.45)
+          );
+          ctx.lineWidth = Math.max(1, seg.widthPx * 0.11);
+          ctx.beginPath();
+          ctx.moveTo(seg.x1 + seg.nx * hw * 0.34, seg.y1 + seg.ny * hw * 0.34);
+          ctx.lineTo(seg.x2 + seg.nx * hw * 0.34, seg.y2 + seg.ny * hw * 0.34);
+          ctx.stroke();
+        }
+      }
+
+      ctx.restore();
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        finishDrag();
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      } else if (rafId === null) {
+        lastNow = performance.now();
+        rafId = requestAnimationFrame(renderFrame);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    rafId = requestAnimationFrame(renderFrame);
+
+    return () => {
+      clearTimeout(hudTimer);
+      clearTimeout(doneTimer);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      resizeObserver.disconnect();
+      canvas.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", finishDrag);
+      window.removeEventListener("pointercancel", finishDrag);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  const glowHex = activeEdition.atmosphere.centerGlowHex;
+  const glowAlpha = Math.round(
+    Math.min(1, Math.max(0, activeEdition.atmosphere.centerGlowAlpha)) * 255
+  )
+    .toString(16)
+    .padStart(2, "0");
+
+  return (
+    <div
+      className={`absolute inset-0 w-full h-full overflow-hidden ${
+        cursorMode === "grabbing" ? "cursor-grabbing" : "cursor-grab"
+      }`}
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 transition-opacity duration-1000"
+        style={{
+          background: `radial-gradient(ellipse 56% 52% at 50% 50%, ${glowHex}${glowAlpha} 0%, rgba(20, 24, 28, 0.36) 52%, rgba(8, 10, 12, 0) 84%)`,
+        }}
+      />
+      <canvas
+        ref={canvasRef}
+        role="img"
+        aria-label={`Interactive 3D intertwined sculpture — ${activeEdition.name}`}
+        className="block w-full h-full touch-none"
+      />
+    </div>
+  );
+}

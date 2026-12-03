@@ -176,7 +176,7 @@ export function SculptureBlueprintSection({
         }}
       />
 
-      <div className="relative z-10 w-full flex-1 min-h-0 max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-10 py-8 sm:py-10 lg:py-5 xl:py-6 flex flex-col justify-between">
+      <div className="relative z-10 w-full flex-1 min-h-0 max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-10 pt-8 sm:pt-10 pb-[max(2rem,env(safe-area-inset-bottom))] lg:py-5 xl:py-6 flex flex-col justify-between">
         {/* ================= TOP ARCHITECTURAL TITLE HEADER ================= */}
         <header
           className="shrink-0 flex flex-wrap items-center justify-between gap-3 pb-4 lg:pb-3"
@@ -437,13 +437,15 @@ export function SculptureBlueprintSection({
                 </g>
               </svg>
 
-              {/* Real-Time 3D GLSL Blueprint Wireframe Ring Sculpture (Clockwise Continuous Flow) */}
+              {/* Real-Time 3D GLSL Blueprint Wireframe Ring Sculpture (mounts strictly while Concept is open so iOS never holds 2 simultaneous WebGL contexts!) */}
               <div className="relative z-10 w-full h-full">
-                <BlueprintRingCanvas
-                  focusedRing={focusedRing}
-                  isActive={isOpen}
-                  onAnchorsFrame={handleAnchorsFrame}
-                />
+                {isOpen || !isFullyHidden ? (
+                  <BlueprintRingCanvas
+                    focusedRing={focusedRing}
+                    isActive={isOpen}
+                    onAnchorsFrame={handleAnchorsFrame}
+                  />
+                ) : null}
               </div>
 
               {/* Interactive Blueprint Callout Pill — ZED (Outer Ring) */}
@@ -473,6 +475,7 @@ export function SculptureBlueprintSection({
                       ? "0 0 20px rgba(102, 178, 255, 0.34)"
                       : "0 4px 16px rgba(2, 10, 26, 0.45)",
                   backdropFilter: "blur(8px)",
+                  WebkitBackdropFilter: "blur(8px)",
                 }}
               >
                 ZED
@@ -505,6 +508,7 @@ export function SculptureBlueprintSection({
                       ? "0 0 20px rgba(102, 178, 255, 0.34)"
                       : "0 4px 16px rgba(2, 10, 26, 0.45)",
                   backdropFilter: "blur(8px)",
+                  WebkitBackdropFilter: "blur(8px)",
                 }}
               >
                 NHIC

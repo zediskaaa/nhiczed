@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import { SculptureCanvas2DFallback } from "@/components/three/SculptureCanvas2DFallback";
 import { createBackgroundRipple } from "@/editions/energy-ripple-shader";
 import {
   ENTRANCE_TIMING,
@@ -29,6 +30,11 @@ import {
   InterlockedSculpturePhysics,
   type SculptureInteractionState,
 } from "@/lib/sculpture-physics";
+import {
+  createCanvasStudioEquirectTexture,
+  createCompatibleWebGLRenderer,
+  isIOSWebKit,
+} from "@/lib/webgl-compat";
 import type { CountdownMode } from "@/lib/timepiece-engine";
 
 export interface SculptureSequenceCommand {
@@ -170,46 +176,51 @@ function createSoftSparkTexture(): THREE.CanvasTexture {
 function createStudioEnvironmentMap(
   renderer: THREE.WebGLRenderer
 ): THREE.Texture {
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  pmrem.compileEquirectangularShader();
+  try {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
 
-  const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x080a0c);
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color(0x080a0c);
 
-  const disposables: Array<{ dispose: () => void }> = [];
+    const disposables: Array<{ dispose: () => void }> = [];
 
-  const addLightPanel = (
-    w: number,
-    h: number,
-    colorHex: number,
-    intensity: number,
-    pos: [number, number, number],
-    lookAt: [number, number, number]
-  ) => {
-    const geo = new THREE.PlaneGeometry(w, h);
-    const mat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(colorHex).multiplyScalar(intensity),
-      side: THREE.DoubleSide,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(pos[0], pos[1], pos[2]);
-    mesh.lookAt(lookAt[0], lookAt[1], lookAt[2]);
-    envScene.add(mesh);
-    disposables.push(geo, mat);
-  };
+    const addLightPanel = (
+      w: number,
+      h: number,
+      colorHex: number,
+      intensity: number,
+      pos: [number, number, number],
+      lookAt: [number, number, number]
+    ) => {
+      const geo = new THREE.PlaneGeometry(w, h);
+      const mat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(colorHex).multiplyScalar(intensity),
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(pos[0], pos[1], pos[2]);
+      mesh.lookAt(lookAt[0], lookAt[1], lookAt[2]);
+      envScene.add(mesh);
+      disposables.push(geo, mat);
+    };
 
-  // Multi-panel studio softbox reflections for realistic metallic gradients
-  addLightPanel(15, 5.5, 0xf0f2f4, 2.55, [-3.8, 8.8, 6.2], [0, 0, 0]);
-  addLightPanel(5.5, 13.5, 0xc6cdd2, 2.0, [9.2, 1.8, 4.6], [0, 0, 0]);
-  addLightPanel(6.5, 11.5, 0x8b969c, 1.25, [-9.6, -1.6, 3.6], [0, 0, 0]);
-  addLightPanel(16, 8, 0x30383d, 0.72, [0, -8.8, 2.2], [0, 0, 0]);
-  addLightPanel(12, 4.5, 0xdce4ea, 1.62, [0, 5.8, -8.2], [0, 0, 0]);
+    // Multi-panel studio softbox reflections for realistic metallic gradients
+    addLightPanel(15, 5.5, 0xf0f2f4, 2.55, [-3.8, 8.8, 6.2], [0, 0, 0]);
+    addLightPanel(5.5, 13.5, 0xc6cdd2, 2.0, [9.2, 1.8, 4.6], [0, 0, 0]);
+    addLightPanel(6.5, 11.5, 0x8b969c, 1.25, [-9.6, -1.6, 3.6], [0, 0, 0]);
+    addLightPanel(16, 8, 0x30383d, 0.72, [0, -8.8, 2.2], [0, 0, 0]);
+    addLightPanel(12, 4.5, 0xdce4ea, 1.62, [0, 5.8, -8.2], [0, 0, 0]);
 
-  const renderTarget = pmrem.fromScene(envScene, 0.04);
-  disposables.forEach((d) => d.dispose());
-  pmrem.dispose();
+    const renderTarget = pmrem.fromScene(envScene, 0.04);
+    disposables.forEach((d) => d.dispose());
+    pmrem.dispose();
 
-  return renderTarget.texture;
+    return renderTarget.texture;
+  } catch {
+    // Safe procedural equirectangular studio fallback for constrained iOS / mobile WebGL GPUs
+    return createCanvasStudioEquirectTexture();
+  }
 }
 
 interface OrbitalParticleData {
@@ -317,33 +328,37 @@ export function IntertwinedRingsScene({
     const container = containerRef.current;
     if (!container) return;
 
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        alpha: true,
-        powerPreference: "high-performance",
-      });
-    } catch {
+    const iosDevice = isIOSWebKit();
+    const compat = createCompatibleWebGLRenderer({
+      antialias: true,
+      alpha: true,
+      preferHighPerformance: !iosDevice,
+    });
+    if (!compat) {
       setWebglFailed(true);
       return;
     }
+    const renderer = compat.renderer;
 
     const isLowPowerDevice =
-      typeof navigator !== "undefined" &&
-      navigator.hardwareConcurrency !== undefined &&
-      navigator.hardwareConcurrency <= 4;
+      iosDevice ||
+      compat.isReducedQuality ||
+      (typeof navigator !== "undefined" &&
+        navigator.hardwareConcurrency !== undefined &&
+        navigator.hardwareConcurrency <= 4);
 
-    renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, isLowPowerDevice ? 1.5 : 2)
-    );
+    // Cap Retina DPR on iOS/iPadOS to avoid WebKit 3× FBO memory exhaustion while keeping edges razor-sharp
+    const maxDpr = iosDevice ? 1.75 : isLowPowerDevice ? 1.5 : 2;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = livePropsRef.current.activeEdition.lighting.exposure;
 
-    // Enable soft self-shadowing before attaching shadow flags to meshes & lights
+    // Enable soft self-shadowing (lightweight PCFShadowMap on iOS Metal ANGLE for locked 60fps)
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = iosDevice
+      ? THREE.PCFShadowMap
+      : THREE.PCFSoftShadowMap;
 
     const canvas = renderer.domElement;
     canvas.setAttribute("role", "img");
@@ -535,10 +550,14 @@ export function IntertwinedRingsScene({
     };
 
     updateSize();
-    // Pre-compile all shaders (including background ripple) upfront so Phase 4 ignition has ZERO frame drop!
-    backgroundRipple.mesh.visible = true;
-    renderer.compile(scene, camera);
-    backgroundRipple.mesh.visible = false;
+    // Pre-compile all shaders upfront so Phase 4 ignition has ZERO frame drop (guarded for iOS WebKit quirks)
+    try {
+      backgroundRipple.mesh.visible = true;
+      renderer.compile(scene, camera);
+      backgroundRipple.mesh.visible = false;
+    } catch {
+      backgroundRipple.mesh.visible = false;
+    }
 
     const resizeObserver = new ResizeObserver(updateSize);
     resizeObserver.observe(container);
@@ -1427,6 +1446,28 @@ export function IntertwinedRingsScene({
       renderer.render(scene, camera);
     };
 
+    // Graceful iOS/iPadOS WebGL context-loss recovery (common when switching tabs on iPad)
+    let isContextLost = false;
+    const onWebGLContextLost = (e: Event) => {
+      e.preventDefault();
+      isContextLost = true;
+      finishDrag();
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    };
+    const onWebGLContextRestored = () => {
+      isContextLost = false;
+      updateSize();
+      if (rafId === null && document.visibilityState !== "hidden") {
+        lastTimestamp = performance.now();
+        rafId = requestAnimationFrame(animate);
+      }
+    };
+    canvas.addEventListener("webglcontextlost", onWebGLContextLost, false);
+    canvas.addEventListener("webglcontextrestored", onWebGLContextRestored, false);
+
     const handleVisibility = () => {
       if (document.visibilityState === "hidden") {
         finishDrag();
@@ -1437,7 +1478,7 @@ export function IntertwinedRingsScene({
           cancelAnimationFrame(rafId);
           rafId = null;
         }
-      } else if (rafId === null) {
+      } else if (rafId === null && !isContextLost) {
         lastTimestamp = performance.now();
         rafId = requestAnimationFrame(animate);
       }
@@ -1450,6 +1491,8 @@ export function IntertwinedRingsScene({
       cinematicAudio.stopActiveSequence(0.08);
       if (rafId !== null) cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
+      canvas.removeEventListener("webglcontextlost", onWebGLContextLost);
+      canvas.removeEventListener("webglcontextrestored", onWebGLContextRestored);
       canvas.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", finishDrag);
@@ -1486,52 +1529,16 @@ export function IntertwinedRingsScene({
 
   if (webglFailed) {
     return (
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <svg
-          viewBox="0 0 600 420"
-          className="w-[82vw] max-w-[760px] opacity-85"
-          aria-label={activeEdition.name}
-        >
-          <defs>
-            <linearGradient id="fallbackGradA" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop
-                offset="0%"
-                stopColor={activeEdition.primaryMaterial.attenuationOrSheenColor}
-              />
-              <stop offset="55%" stopColor={activeEdition.primaryMaterial.color} />
-              <stop offset="100%" stopColor="#14181C" />
-            </linearGradient>
-            <linearGradient id="fallbackGradB" x1="100%" y1="0%" x2="0%" y2="100%">
-              <stop
-                offset="0%"
-                stopColor={activeEdition.secondaryMaterial.attenuationOrSheenColor}
-              />
-              <stop offset="55%" stopColor={activeEdition.secondaryMaterial.color} />
-              <stop offset="100%" stopColor="#14181C" />
-            </linearGradient>
-          </defs>
-          <ellipse
-            cx="296"
-            cy="202"
-            rx="218"
-            ry="178"
-            transform="rotate(-10 296 202)"
-            fill="none"
-            stroke="url(#fallbackGradA)"
-            strokeWidth="34"
-          />
-          <ellipse
-            cx="362"
-            cy="252"
-            rx="156"
-            ry="104"
-            transform="rotate(38 362 252)"
-            fill="none"
-            stroke="url(#fallbackGradB)"
-            strokeWidth="22"
-          />
-        </svg>
-      </div>
+      <SculptureCanvas2DFallback
+        activeEdition={activeEdition}
+        sequenceCommand={sequenceCommand}
+        ringGlowCommand={ringGlowCommand}
+        isCelebratingModalOpen={isCelebratingModalOpen}
+        onEntranceHudReady={onEntranceHudReady}
+        onEntranceComplete={onEntranceComplete}
+        onRevealReady={onRevealReady}
+        onSequenceComplete={onSequenceComplete}
+      />
     );
   }
 

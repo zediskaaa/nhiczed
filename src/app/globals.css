@@ -11,9 +11,11 @@
   html {
     height: 100dvh;
     overflow: hidden;
+    overscroll-behavior: none;
     background-color: var(--surface-void);
     color: var(--text-primary);
     color-scheme: dark;
+    -webkit-text-size-adjust: 100%;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -26,6 +28,7 @@
     color: var(--text-primary);
     font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
     overflow: hidden;
+    overscroll-behavior: none;
   }
 
   ::selection {

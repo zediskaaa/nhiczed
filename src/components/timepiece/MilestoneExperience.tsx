@@ -887,7 +887,7 @@ export function MilestoneExperience() {
           isCinematicHudHidden || isConceptOpen
             ? "pointer-events-none"
             : "pointer-events-auto"
-        } relative z-10 pb-5 flex justify-center transition-all duration-500`}
+        } relative z-10 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex justify-center transition-all duration-500`}
         style={{
           opacity: isCinematicHudHidden ? 0 : 1,
           visibility: isHudVisibilityRemoved ? "hidden" : "visible",

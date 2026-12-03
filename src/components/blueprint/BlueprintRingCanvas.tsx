@@ -7,7 +7,12 @@ import {
   OUTER_RING_SPEC,
   createSculptedRingGeometry,
   evalRingSpinePoint,
+  projectSculptureOrthographic,
 } from "@/lib/sculpture-geometry";
+import {
+  createCompatibleWebGLRenderer,
+  isIOSWebKit,
+} from "@/lib/webgl-compat";
 
 export type BlueprintFocusedRing = "nhic" | "zed" | null;
 
@@ -157,19 +162,19 @@ export function BlueprintRingCanvas({
     const container = containerRef.current;
     if (!container) return;
 
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        alpha: true,
-        powerPreference: "high-performance",
-      });
-    } catch {
+    const iosDevice = isIOSWebKit();
+    const compat = createCompatibleWebGLRenderer({
+      antialias: true,
+      alpha: true,
+      preferHighPerformance: false,
+    });
+    if (!compat) {
       setWebglFallback(true);
       return;
     }
+    const renderer = compat.renderer;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, iosDevice ? 1.75 : 2);
     renderer.setPixelRatio(dpr);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setClearColor(0x000000, 0);
@@ -476,6 +481,22 @@ export function BlueprintRingCanvas({
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
 
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    };
+    const onContextRestored = () => {
+      if (isVisible) {
+        updateSize();
+        startLoop();
+      }
+    };
+    canvas.addEventListener("webglcontextlost", onContextLost, false);
+    canvas.addEventListener("webglcontextrestored", onContextRestored, false);
+
     // Render one clean initial frame immediately so first paint is never blank
     syncLiveAnchors(0.016, true);
     renderer.render(scene, camera);
@@ -487,6 +508,8 @@ export function BlueprintRingCanvas({
       setLoopActiveRef.current = null;
       if (rafId !== null) cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
+      canvas.removeEventListener("webglcontextlost", onContextLost);
+      canvas.removeEventListener("webglcontextrestored", onContextRestored);
       motionQuery.removeEventListener("change", onMotionChange);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       outerGeo.dispose();
@@ -496,6 +519,11 @@ export function BlueprintRingCanvas({
       innerBackMat.dispose();
       innerFrontMat.dispose();
       renderer.dispose();
+      try {
+        renderer.forceContextLoss();
+      } catch {
+        // Ignore if context already lost
+      }
       if (canvas.parentNode === container) {
         container.removeChild(canvas);
       }
@@ -503,6 +531,7 @@ export function BlueprintRingCanvas({
   }, []);
 
   if (webglFallback) {
+    const projected = projectSculptureOrthographic("front", 210, 170, 1.05, 72);
     return (
       <div className="w-full h-full flex items-center justify-center">
         <svg
@@ -512,7 +541,7 @@ export function BlueprintRingCanvas({
         >
           <defs>
             <filter id="bpFallbackGlow" x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur stdDeviation="5" result="blur" />
+              <feGaussianBlur stdDeviation="3.2" result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
                 <feMergeNode in="SourceGraphic" />
@@ -520,53 +549,56 @@ export function BlueprintRingCanvas({
             </filter>
           </defs>
           <g
+            filter="url(#bpFallbackGlow)"
             className="animate-blueprint-orbit-cw"
             style={{ transformOrigin: "210px 170px" }}
           >
-            <ellipse
-              cx="206"
-              cy="166"
-              rx="132"
-              ry="104"
-              transform="rotate(-10 206 166)"
-              fill="none"
-              stroke="#9FD2FF"
-              strokeWidth="16"
-              strokeOpacity="0.22"
-              filter="url(#bpFallbackGlow)"
-            />
-            <ellipse
-              cx="206"
-              cy="166"
-              rx="132"
-              ry="104"
-              transform="rotate(-10 206 166)"
-              fill="none"
-              stroke="#D9EEFF"
-              strokeWidth="1.6"
-            />
-            <ellipse
-              cx="248"
-              cy="196"
-              rx="94"
-              ry="62"
-              transform="rotate(38 248 196)"
-              fill="none"
-              stroke="#9FD2FF"
-              strokeWidth="10"
-              strokeOpacity="0.22"
-              filter="url(#bpFallbackGlow)"
-            />
-            <ellipse
-              cx="248"
-              cy="196"
-              rx="94"
-              ry="62"
-              transform="rotate(38 248 196)"
-              fill="none"
-              stroke="#E5F4FF"
-              strokeWidth="1.4"
-            />
+            {projected.segments.map((seg, i) => {
+              const hw = seg.apparentWidth * 0.5;
+              const isInner = seg.ring === "nhic";
+              return (
+                <g key={i}>
+                  <line
+                    x1={seg.x1}
+                    y1={seg.y1}
+                    x2={seg.x2}
+                    y2={seg.y2}
+                    stroke="#051635"
+                    strokeWidth={seg.apparentWidth * 0.85}
+                    strokeLinecap="round"
+                    strokeOpacity="0.65"
+                  />
+                  <line
+                    x1={seg.x1}
+                    y1={seg.y1}
+                    x2={seg.x2}
+                    y2={seg.y2}
+                    stroke={isInner ? "#88C8FF" : "#6FB6FF"}
+                    strokeWidth={seg.apparentWidth}
+                    strokeLinecap="round"
+                    strokeOpacity="0.28"
+                  />
+                  <line
+                    x1={seg.x1 + seg.nx * hw}
+                    y1={seg.y1 + seg.ny * hw}
+                    x2={seg.x2 + seg.nx * hw}
+                    y2={seg.y2 + seg.ny * hw}
+                    stroke={isInner ? "#F0F8FF" : "#DFF0FF"}
+                    strokeWidth="1.25"
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1={seg.x1 - seg.nx * hw}
+                    y1={seg.y1 - seg.ny * hw}
+                    x2={seg.x2 - seg.nx * hw}
+                    y2={seg.y2 - seg.ny * hw}
+                    stroke="#8DC6FF"
+                    strokeWidth="0.9"
+                    strokeLinecap="round"
+                  />
+                </g>
+              );
+            })}
           </g>
         </svg>
       </div>
