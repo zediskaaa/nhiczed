@@ -23,11 +23,12 @@ const BlueprintRingCanvas = dynamic(
 interface KeySpecificationRow {
   label: string;
   value: string;
+  ring?: "zed" | "nhic";
 }
 
 const KEY_SPECIFICATIONS: KeySpecificationRow[] = [
-  { label: "Outer Ring (ZED)", value: "Ø 240 mm" },
-  { label: "Inner Ring (NHIC)", value: "Ø 180 mm" },
+  { label: "Outer Ring (ZED)", value: "Ø 240 mm", ring: "zed" },
+  { label: "Inner Ring (NHIC)", value: "Ø 180 mm", ring: "nhic" },
   { label: "Section Thickness", value: "8 mm / 5 mm" },
   { label: "Material (Concept)", value: "Brushed Metal / Anodized Alloy" },
   { label: "Finish", value: "Satin / High Polish" },
@@ -124,6 +125,27 @@ export function SculptureBlueprintSection({
     []
   );
 
+  const revealStyle = (delayMs: number, offsetY = 14): React.CSSProperties => ({
+    transitionProperty: "opacity, transform",
+    transitionDuration: isOpen ? "780ms" : "300ms",
+    transitionDelay: isOpen ? `${delayMs}ms` : "0ms",
+    transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+    opacity: isOpen ? 1 : 0,
+    transform: isOpen
+      ? "translate3d(0, 0, 0)"
+      : `translate3d(0, ${offsetY}px, 0)`,
+  });
+
+  const hairlineStyle = (delayMs: number): React.CSSProperties => ({
+    transitionProperty: "transform, opacity",
+    transitionDuration: isOpen ? "860ms" : "260ms",
+    transitionDelay: isOpen ? `${delayMs}ms` : "0ms",
+    transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+    transformOrigin: "left center",
+    transform: isOpen ? "scaleX(1)" : "scaleX(0)",
+    opacity: isOpen ? 1 : 0,
+  });
+
   return (
     <section
       ref={sectionRef}
@@ -132,7 +154,7 @@ export function SculptureBlueprintSection({
       aria-labelledby="blueprint-section-title"
       aria-hidden={!isOpen}
       className={`blueprint-surface fixed inset-0 z-30 w-full h-[100dvh] overflow-y-auto lg:overflow-hidden border-t border-[#84C2FF]/20 text-[#EBF5FF] flex flex-col will-change-transform ${
-        isOpen ? "pointer-events-auto" : "pointer-events-none"
+        isOpen ? "pointer-events-auto" : "pointer-events-none bp-paused"
       }`}
       style={{
         transitionProperty: "transform, opacity",
@@ -154,19 +176,12 @@ export function SculptureBlueprintSection({
         }}
       />
 
-      <div
-        className="relative z-10 w-full flex-1 min-h-0 max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-10 py-8 sm:py-10 lg:py-5 xl:py-6 flex flex-col justify-between will-change-[opacity,transform]"
-        style={{
-          transitionProperty: "opacity, transform",
-          transitionDuration: isOpen ? "780ms" : "360ms",
-          transitionDelay: isOpen ? "120ms" : "0ms",
-          transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-          opacity: isOpen ? 1 : 0,
-          transform: isOpen ? "translate3d(0, 0, 0)" : "translate3d(0, 22px, 0)",
-        }}
-      >
+      <div className="relative z-10 w-full flex-1 min-h-0 max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-10 py-8 sm:py-10 lg:py-5 xl:py-6 flex flex-col justify-between">
         {/* ================= TOP ARCHITECTURAL TITLE HEADER ================= */}
-        <header className="shrink-0 flex flex-wrap items-center justify-between gap-3 pb-4 lg:pb-3">
+        <header
+          className="shrink-0 flex flex-wrap items-center justify-between gap-3 pb-4 lg:pb-3"
+          style={revealStyle(120, 10)}
+        >
           <div className="flex items-center gap-4 sm:gap-5">
             <p className="text-[13px] sm:text-[14.5px] font-light uppercase tracking-[0.34em] text-[#EDF6FF]">
               NHIC <span className="text-[#85BEFA]/75 mx-0.5">&times;</span> ZED
@@ -198,6 +213,7 @@ export function SculptureBlueprintSection({
           <span
             aria-hidden="true"
             className="hidden md:block flex-1 h-px bg-[#8AC4FF]/22 mx-4 lg:mx-8"
+            style={hairlineStyle(200)}
           />
 
           <div className="flex items-center gap-3.5">
@@ -214,7 +230,10 @@ export function SculptureBlueprintSection({
         {/* ================= MAIN 3-COLUMN BLUEPRINT SHOWCASE ================= */}
         <div className="lg:flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-5 items-center py-3 lg:py-1">
           {/* LEFT PANEL: Main Concept Title & Short Editorial Description */}
-          <div className="lg:col-span-3 flex flex-col items-start text-left order-1">
+          <div
+            className="lg:col-span-3 flex flex-col items-start text-left order-1"
+            style={revealStyle(210, 16)}
+          >
             <p className="text-[10px] sm:text-[10.5px] font-normal uppercase tracking-[0.28em] leading-[1.65] text-[#9CC5ED]">
               Signature
               <br />
@@ -494,7 +513,10 @@ export function SculptureBlueprintSection({
           </div>
 
           {/* RIGHT PANEL: Concept / Design Intent */}
-          <div className="lg:col-span-4 xl:col-span-3 lg:border-l lg:border-[#8AC4FF]/18 lg:pl-6 flex flex-col order-3">
+          <div
+            className="lg:col-span-4 xl:col-span-3 lg:border-l lg:border-[#8AC4FF]/18 lg:pl-6 flex flex-col order-3"
+            style={revealStyle(270, 16)}
+          >
             <h3 className="text-[10.5px] font-normal uppercase tracking-[0.26em] text-[#DFF0FF] pb-2.5 border-b border-[#8AC4FF]/22">
               Concept <span className="mx-1.5 text-[#7FB5EC]/70">/</span> Design
               Intent
@@ -570,62 +592,140 @@ export function SculptureBlueprintSection({
         </div>
 
         {/* ================= BOTTOM TECHNICAL DOCUMENTATION ROW ================= */}
-        <div className="shrink-0 mt-4 lg:mt-2 border-t border-[#8AC4FF]/22 pt-4 lg:pt-3.5 pb-4 lg:pb-3.5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1.44fr_0.88fr_0.92fr_1.16fr] gap-y-7 md:gap-x-8 lg:gap-x-0">
+        <div className="relative shrink-0 mt-4 lg:mt-2 pt-4 lg:pt-3.5 pb-4 lg:pb-3.5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1.44fr_0.88fr_0.92fr_1.16fr] gap-y-7 md:gap-x-8 lg:gap-x-0">
+          {/* Precision horizontal drafting rule that draws smoothly across on open */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-[#8AC4FF]/24"
+            style={hairlineStyle(310)}
+          />
+
           {/* 1. ORTHOGRAPHIC VIEWS */}
-          <div className="lg:pr-6 flex flex-col">
+          <div
+            className="lg:pr-6 flex flex-col"
+            style={revealStyle(360, 14)}
+          >
             <h3 className="text-[10px] font-normal uppercase tracking-[0.24em] text-[#D8ECFF] mb-2.5">
               Orthographic Views
             </h3>
             <div className="flex-1 flex items-center">
-              <OrthographicViewsDiagram />
+              <OrthographicViewsDiagram
+                isOpen={isOpen}
+                focusedRing={focusedRing}
+              />
             </div>
           </div>
 
           {/* 2. MOTION DIAGRAM */}
-          <div className="lg:px-5 lg:border-l lg:border-[#8AC4FF]/16 flex flex-col">
+          <div
+            className="lg:px-5 lg:border-l lg:border-[#8AC4FF]/16 flex flex-col"
+            style={revealStyle(450, 14)}
+          >
             <h3 className="text-[10px] font-normal uppercase tracking-[0.24em] text-[#D8ECFF] mb-2.5">
               Motion Diagram
             </h3>
             <div className="flex-1 flex items-center justify-center">
-              <MotionFlowDiagram />
+              <MotionFlowDiagram
+                isOpen={isOpen}
+                focusedRing={focusedRing}
+              />
             </div>
           </div>
 
           {/* 3. CROSS-SECTION DETAIL */}
-          <div className="lg:px-5 lg:border-l lg:border-[#8AC4FF]/16 flex flex-col">
+          <div
+            className="lg:px-5 lg:border-l lg:border-[#8AC4FF]/16 flex flex-col"
+            style={revealStyle(530, 14)}
+          >
             <h3 className="text-[10px] font-normal uppercase tracking-[0.24em] text-[#D8ECFF] mb-2.5">
               Cross-Section Detail
             </h3>
             <div className="flex-1 flex items-center justify-center">
-              <CrossSectionDetailDiagram />
+              <CrossSectionDetailDiagram
+                isOpen={isOpen}
+                focusedRing={focusedRing}
+              />
             </div>
           </div>
 
           {/* 4. KEY SPECIFICATIONS */}
-          <div className="lg:pl-6 lg:border-l lg:border-[#8AC4FF]/16 flex flex-col">
+          <div
+            className="lg:pl-6 lg:border-l lg:border-[#8AC4FF]/16 flex flex-col"
+            style={revealStyle(600, 14)}
+          >
             <h3 className="text-[10px] font-normal uppercase tracking-[0.24em] text-[#D8ECFF] mb-2.5">
               Key Specifications
             </h3>
-            <dl className="divide-y divide-[#8AC4FF]/16 border-t border-b border-[#8AC4FF]/20 text-[11px] xl:text-[11.5px]">
-              {KEY_SPECIFICATIONS.map((spec) => (
-                <div
-                  key={spec.label}
-                  className="py-1.5 xl:py-2 flex items-baseline justify-between gap-3"
-                >
-                  <dt className="font-light text-[#9EC1E6] shrink-0">
-                    {spec.label}
-                  </dt>
-                  <dd className="font-normal text-[#E7F4FF] text-right tabular-nums whitespace-nowrap">
-                    {spec.value}
-                  </dd>
-                </div>
-              ))}
+            <dl className="relative overflow-hidden divide-y divide-[#8AC4FF]/16 border-t border-b border-[#8AC4FF]/20 text-[11px] xl:text-[11.5px]">
+              {/* Whisper-subtle metallic light sweep gliding across the spec sheet */}
+              <div
+                aria-hidden="true"
+                className="bp-spec-sheen pointer-events-none absolute inset-y-0 left-0 w-24"
+                style={{
+                  background:
+                    "linear-gradient(105deg, rgba(164,214,255,0) 0%, rgba(188,226,255,0.09) 50%, rgba(164,214,255,0) 100%)",
+                }}
+              />
+              {KEY_SPECIFICATIONS.map((spec, idx) => {
+                const isRingFocused = spec.ring && focusedRing === spec.ring;
+                const isInteractive = Boolean(spec.ring);
+                return (
+                  <div
+                    key={spec.label}
+                    onMouseEnter={
+                      spec.ring ? () => setHoveredRing(spec.ring!) : undefined
+                    }
+                    onMouseLeave={
+                      spec.ring ? () => setHoveredRing(null) : undefined
+                    }
+                    onClick={
+                      spec.ring ? () => togglePin(spec.ring!) : undefined
+                    }
+                    className={`relative py-1.5 xl:py-2 px-1 -mx-1 rounded-xs flex items-baseline justify-between gap-3 transition-colors duration-300 ${
+                      isInteractive
+                        ? "cursor-pointer hover:bg-[#82C2FF]/[0.07]"
+                        : "hover:bg-[#82C2FF]/[0.035]"
+                    }`}
+                    style={{
+                      ...revealStyle(630 + idx * 55, 8),
+                      backgroundColor: isRingFocused
+                        ? "rgba(130, 194, 255, 0.1)"
+                        : undefined,
+                    }}
+                  >
+                    <dt
+                      className="font-light shrink-0 transition-colors duration-300"
+                      style={{
+                        color: isRingFocused ? "#EFF8FF" : "#9EC1E6",
+                      }}
+                    >
+                      {spec.label}
+                    </dt>
+                    <dd
+                      className="font-normal text-right tabular-nums whitespace-nowrap transition-colors duration-300"
+                      style={{
+                        color: isRingFocused ? "#FFFFFF" : "#E7F4FF",
+                      }}
+                    >
+                      {spec.value}
+                    </dd>
+                  </div>
+                );
+              })}
             </dl>
           </div>
         </div>
 
         {/* ================= BOTTOM ARCHITECTURAL TITLE BLOCK FOOTER ================= */}
-        <footer className="shrink-0 border-t border-[#8AC4FF]/20 pt-2.5 lg:pt-3 flex flex-wrap items-center justify-between gap-3">
+        <footer
+          className="relative shrink-0 pt-2.5 lg:pt-3 flex flex-wrap items-center justify-between gap-3"
+          style={revealStyle(760, 10)}
+        >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-[#8AC4FF]/20"
+            style={hairlineStyle(720)}
+          />
           <div className="flex items-center gap-3 min-w-0">
             <span
               aria-hidden="true"

@@ -4,6 +4,7 @@ import {
   projectSculptureOrthographic,
   type ProjectedOrthographicScene,
 } from "@/lib/sculpture-geometry";
+import type { BlueprintFocusedRing } from "@/components/blueprint/BlueprintRingCanvas";
 
 // Precompute exact deterministic orthographic CAD projections directly from the
 // unified 3D sculpture (`src/lib/sculpture-geometry.ts`) so Front, Side, Top,
@@ -155,16 +156,26 @@ const MOTION_RUNS = batchProjectedRuns(MOTION_PROJECTION);
 function ProjectedWireframeGroup({
   runs,
   filterId,
+  focusedRing = null,
 }: {
   runs: BatchedRibbonRun[];
   filterId: string;
+  focusedRing?: BlueprintFocusedRing;
 }) {
   return (
     <g filter={`url(#${filterId})`}>
       {runs.map((run, idx) => {
         const isInner = run.ring === "nhic";
+        const isDimmed = focusedRing !== null && focusedRing !== run.ring;
+        const isHighlighted = focusedRing === run.ring;
         return (
-          <g key={idx}>
+          <g
+            key={idx}
+            style={{
+              opacity: isDimmed ? 0.36 : 1,
+              transition: "opacity 360ms cubic-bezier(0.22, 1, 0.36, 1)",
+            }}
+          >
             <path
               d={run.centerD}
               fill="none"
@@ -181,16 +192,32 @@ function ProjectedWireframeGroup({
               strokeWidth={run.avgWidth}
               strokeLinecap="round"
               strokeLinejoin="round"
-              strokeOpacity={isInner ? "0.28" : "0.24"}
+              strokeOpacity={
+                isHighlighted
+                  ? isInner
+                    ? "0.42"
+                    : "0.38"
+                  : isInner
+                    ? "0.28"
+                    : "0.24"
+              }
             />
             <path
               d={run.outerD}
               fill="none"
-              stroke={isInner ? "#F0F8FF" : "#DFF0FF"}
-              strokeWidth={isInner ? "0.95" : "1.08"}
+              stroke={isHighlighted ? "#FFFFFF" : isInner ? "#F0F8FF" : "#DFF0FF"}
+              strokeWidth={
+                isHighlighted
+                  ? isInner
+                    ? "1.15"
+                    : "1.28"
+                  : isInner
+                    ? "0.95"
+                    : "1.08"
+              }
               strokeLinecap="round"
               strokeLinejoin="round"
-              strokeOpacity="0.92"
+              strokeOpacity={isHighlighted ? "1" : "0.92"}
             />
             <path
               d={run.innerD}
@@ -199,7 +226,7 @@ function ProjectedWireframeGroup({
               strokeWidth={isInner ? "0.72" : "0.8"}
               strokeLinecap="round"
               strokeLinejoin="round"
-              strokeOpacity="0.78"
+              strokeOpacity={isHighlighted ? "0.94" : "0.78"}
             />
           </g>
         );
@@ -306,12 +333,21 @@ export function MiniRingBlueprintIcon({
   );
 }
 
+export interface BlueprintDiagramProps {
+  isOpen?: boolean;
+  focusedRing?: BlueprintFocusedRing;
+}
+
 /**
  * Orthographic Projections Module (Front View, Side View, Top View)
  * mathematically projected from the exact 3D shared CAD model with true-scale
- * extension lines locked to the projected tangents (Ø 240 mm × 200 mm × 90 mm).
+ * extension lines locked to the projected tangents (Ø 240 mm × 200 mm × 90 mm),
+ * choreographed entrance cascade, and restrained sequential inspection gleam.
  */
-export function OrthographicViewsDiagram() {
+export function OrthographicViewsDiagram({
+  isOpen = true,
+  focusedRing = null,
+}: BlueprintDiagramProps = {}) {
   const f = {
     minX: r1(FRONT_PROJECTION.bounds.minX),
     maxX: r1(FRONT_PROJECTION.bounds.maxX),
@@ -330,6 +366,15 @@ export function OrthographicViewsDiagram() {
     minY: r1(TOP_PROJECTION.bounds.minY),
     maxY: r1(TOP_PROJECTION.bounds.maxY),
   };
+
+  const viewReveal = (delayMs: number): React.CSSProperties => ({
+    transitionProperty: "opacity, transform",
+    transitionDuration: isOpen ? "720ms" : "260ms",
+    transitionDelay: isOpen ? `${delayMs}ms` : "0ms",
+    transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+    opacity: isOpen ? 1 : 0,
+    transform: isOpen ? "translate3d(0, 0, 0)" : "translate3d(0, 12px, 0)",
+  });
 
   return (
     <div className="w-full">
@@ -373,162 +418,186 @@ export function OrthographicViewsDiagram() {
 
         {/* ================= 1. FRONT VIEW (Ø 240 mm × 200 mm) ================= */}
         <g transform="translate(0, 0)">
-          {/* Horizontal dimension Ø 240 mm locked to exact projected X tangents */}
-          <line x1={f.minX} y1="22" x2={f.minX} y2={f.minY + 10} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
-          <line x1={f.maxX} y1="22" x2={f.maxX} y2={f.minY + 10} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
-          <line
-            x1={f.minX + 2}
-            y1="26"
-            x2={f.maxX - 2}
-            y2="26"
-            stroke="#9BC8F5"
-            strokeWidth="0.75"
-            markerStart="url(#bpArrowStart)"
-            markerEnd="url(#bpArrowEnd)"
-          />
-          <text
-            x={(f.minX + f.maxX) * 0.5}
-            y="18"
-            textAnchor="middle"
-            fill="#C7E2FC"
-            fontSize="8.5"
-            letterSpacing="0.06em"
-            fontWeight="300"
-          >
-            Ø 240 mm
-          </text>
+          <g style={viewReveal(410)}>
+            <g className={focusedRing ? undefined : "bp-ortho-view-1"}>
+              {/* Horizontal dimension Ø 240 mm locked to exact projected X tangents */}
+              <line x1={f.minX} y1="22" x2={f.minX} y2={f.minY + 10} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+              <line x1={f.maxX} y1="22" x2={f.maxX} y2={f.minY + 10} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+              <line
+                x1={f.minX + 2}
+                y1="26"
+                x2={f.maxX - 2}
+                y2="26"
+                stroke="#9BC8F5"
+                strokeWidth="0.75"
+                markerStart="url(#bpArrowStart)"
+                markerEnd="url(#bpArrowEnd)"
+              />
+              <text
+                x={(f.minX + f.maxX) * 0.5}
+                y="18"
+                textAnchor="middle"
+                fill="#C7E2FC"
+                fontSize="8.5"
+                letterSpacing="0.06em"
+                fontWeight="300"
+              >
+                Ø 240 mm
+              </text>
 
-          {/* Vertical dimension 200 mm locked to exact projected Y tangents */}
-          <line x1="18" y1={f.minY} x2={f.minX + 6} y2={f.minY} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
-          <line x1="18" y1={f.maxY} x2={f.minX + 6} y2={f.maxY} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
-          <line
-            x1="22"
-            y1={f.minY + 2}
-            x2="22"
-            y2={f.maxY - 2}
-            stroke="#9BC8F5"
-            strokeWidth="0.75"
-            markerStart="url(#bpArrowStart)"
-            markerEnd="url(#bpArrowEnd)"
-          />
-          <text
-            x="13"
-            y={(f.minY + f.maxY) * 0.5}
-            textAnchor="middle"
-            fill="#C7E2FC"
-            fontSize="8.2"
-            letterSpacing="0.06em"
-            fontWeight="300"
-            transform={`rotate(-90 13 ${(f.minY + f.maxY) * 0.5})`}
-          >
-            200 mm
-          </text>
+              {/* Vertical dimension 200 mm locked to exact projected Y tangents */}
+              <line x1="18" y1={f.minY} x2={f.minX + 6} y2={f.minY} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+              <line x1="18" y1={f.maxY} x2={f.minX + 6} y2={f.maxY} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+              <line
+                x1="22"
+                y1={f.minY + 2}
+                x2="22"
+                y2={f.maxY - 2}
+                stroke="#9BC8F5"
+                strokeWidth="0.75"
+                markerStart="url(#bpArrowStart)"
+                markerEnd="url(#bpArrowEnd)"
+              />
+              <text
+                x="13"
+                y={(f.minY + f.maxY) * 0.5}
+                textAnchor="middle"
+                fill="#C7E2FC"
+                fontSize="8.2"
+                letterSpacing="0.06em"
+                fontWeight="300"
+                transform={`rotate(-90 13 ${(f.minY + f.maxY) * 0.5})`}
+              >
+                200 mm
+              </text>
 
-          {/* Dashed center crosshairs */}
-          <line x1="36" y1="86" x2="160" y2="86" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
-          <line x1="98" y1="36" x2="98" y2="136" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
+              {/* Dashed center crosshairs */}
+              <line x1="36" y1="86" x2="160" y2="86" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
+              <line x1="98" y1="36" x2="98" y2="136" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
 
-          <ProjectedWireframeGroup runs={FRONT_RUNS} filterId="bpOrthoGlow" />
+              <ProjectedWireframeGroup
+                runs={FRONT_RUNS}
+                filterId="bpOrthoGlow"
+                focusedRing={focusedRing}
+              />
 
-          <text
-            x="98"
-            y="153"
-            textAnchor="middle"
-            fill="#A6C8EB"
-            fontSize="8.5"
-            letterSpacing="0.22em"
-            fontWeight="400"
-          >
-            FRONT VIEW
-          </text>
+              <text
+                x="98"
+                y="153"
+                textAnchor="middle"
+                fill="#A6C8EB"
+                fontSize="8.5"
+                letterSpacing="0.22em"
+                fontWeight="400"
+              >
+                FRONT VIEW
+              </text>
+            </g>
+          </g>
         </g>
 
         {/* ================= 2. SIDE VIEW (90 mm) ================= */}
         <g transform="translate(184, 0)">
-          <line x1={s.minX} y1="22" x2={s.minX} y2={s.minY + 12} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
-          <line x1={s.maxX} y1="22" x2={s.maxX} y2={s.minY + 12} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
-          <line
-            x1={s.minX + 2}
-            y1="26"
-            x2={s.maxX - 2}
-            y2="26"
-            stroke="#9BC8F5"
-            strokeWidth="0.75"
-            markerStart="url(#bpArrowStart)"
-            markerEnd="url(#bpArrowEnd)"
-          />
-          <text
-            x={(s.minX + s.maxX) * 0.5}
-            y="18"
-            textAnchor="middle"
-            fill="#C7E2FC"
-            fontSize="8.5"
-            letterSpacing="0.06em"
-            fontWeight="300"
-          >
-            90 mm
-          </text>
+          <g style={viewReveal(520)}>
+            <g className={focusedRing ? undefined : "bp-ortho-view-2"}>
+              <line x1={s.minX} y1="22" x2={s.minX} y2={s.minY + 12} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+              <line x1={s.maxX} y1="22" x2={s.maxX} y2={s.minY + 12} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+              <line
+                x1={s.minX + 2}
+                y1="26"
+                x2={s.maxX - 2}
+                y2="26"
+                stroke="#9BC8F5"
+                strokeWidth="0.75"
+                markerStart="url(#bpArrowStart)"
+                markerEnd="url(#bpArrowEnd)"
+              />
+              <text
+                x={(s.minX + s.maxX) * 0.5}
+                y="18"
+                textAnchor="middle"
+                fill="#C7E2FC"
+                fontSize="8.5"
+                letterSpacing="0.06em"
+                fontWeight="300"
+              >
+                90 mm
+              </text>
 
-          <line x1="12" y1="86" x2="76" y2="86" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
-          <line x1="44" y1="36" x2="44" y2="136" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
+              <line x1="12" y1="86" x2="76" y2="86" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
+              <line x1="44" y1="36" x2="44" y2="136" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
 
-          <ProjectedWireframeGroup runs={SIDE_RUNS} filterId="bpOrthoGlow" />
+              <ProjectedWireframeGroup
+                runs={SIDE_RUNS}
+                filterId="bpOrthoGlow"
+                focusedRing={focusedRing}
+              />
 
-          <text
-            x="44"
-            y="153"
-            textAnchor="middle"
-            fill="#A6C8EB"
-            fontSize="8.5"
-            letterSpacing="0.22em"
-            fontWeight="400"
-          >
-            SIDE VIEW
-          </text>
+              <text
+                x="44"
+                y="153"
+                textAnchor="middle"
+                fill="#A6C8EB"
+                fontSize="8.5"
+                letterSpacing="0.22em"
+                fontWeight="400"
+              >
+                SIDE VIEW
+              </text>
+            </g>
+          </g>
         </g>
 
         {/* ================= 3. TOP VIEW (Ø 240 mm) ================= */}
         <g transform="translate(294, 0)">
-          <line x1={t.minX} y1="22" x2={t.minX} y2={t.minY + 8} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
-          <line x1={t.maxX} y1="22" x2={t.maxX} y2={t.minY + 8} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
-          <line
-            x1={t.minX + 2}
-            y1="26"
-            x2={t.maxX - 2}
-            y2="26"
-            stroke="#9BC8F5"
-            strokeWidth="0.75"
-            markerStart="url(#bpArrowStart)"
-            markerEnd="url(#bpArrowEnd)"
-          />
-          <text
-            x={(t.minX + t.maxX) * 0.5}
-            y="18"
-            textAnchor="middle"
-            fill="#C7E2FC"
-            fontSize="8.5"
-            letterSpacing="0.06em"
-            fontWeight="300"
-          >
-            Ø 240 mm
-          </text>
+          <g style={viewReveal(630)}>
+            <g className={focusedRing ? undefined : "bp-ortho-view-3"}>
+              <line x1={t.minX} y1="22" x2={t.minX} y2={t.minY + 8} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+              <line x1={t.maxX} y1="22" x2={t.maxX} y2={t.minY + 8} stroke="#75A9DF" strokeWidth="0.6" strokeOpacity="0.55" />
+              <line
+                x1={t.minX + 2}
+                y1="26"
+                x2={t.maxX - 2}
+                y2="26"
+                stroke="#9BC8F5"
+                strokeWidth="0.75"
+                markerStart="url(#bpArrowStart)"
+                markerEnd="url(#bpArrowEnd)"
+              />
+              <text
+                x={(t.minX + t.maxX) * 0.5}
+                y="18"
+                textAnchor="middle"
+                fill="#C7E2FC"
+                fontSize="8.5"
+                letterSpacing="0.06em"
+                fontWeight="300"
+              >
+                Ø 240 mm
+              </text>
 
-          <line x1="4" y1="86" x2="130" y2="86" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
-          <line x1="67" y1="54" x2="67" y2="118" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
+              <line x1="4" y1="86" x2="130" y2="86" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
+              <line x1="67" y1="54" x2="67" y2="118" stroke="#6FA6E0" strokeWidth="0.55" strokeDasharray="3 3" strokeOpacity="0.45" />
 
-          <ProjectedWireframeGroup runs={TOP_RUNS} filterId="bpOrthoGlow" />
+              <ProjectedWireframeGroup
+                runs={TOP_RUNS}
+                filterId="bpOrthoGlow"
+                focusedRing={focusedRing}
+              />
 
-          <text
-            x="67"
-            y="153"
-            textAnchor="middle"
-            fill="#A6C8EB"
-            fontSize="8.5"
-            letterSpacing="0.22em"
-            fontWeight="400"
-          >
-            TOP VIEW
-          </text>
+              <text
+                x="67"
+                y="153"
+                textAnchor="middle"
+                fill="#A6C8EB"
+                fontSize="8.5"
+                letterSpacing="0.22em"
+                fontWeight="400"
+              >
+                TOP VIEW
+              </text>
+            </g>
+          </g>
         </g>
       </svg>
     </div>
@@ -537,9 +606,12 @@ export function OrthographicViewsDiagram() {
 
 /**
  * Motion Diagram Module illustrating continuous interlocking orbital flow
- * using the exact projected 3D CAD geometry.
+ * using fixed exact projected 3D CAD geometry with silky luminous tracer pulses
+ * gliding clockwise along the orbital arrows and staggered pillar cadence.
  */
-export function MotionFlowDiagram() {
+export function MotionFlowDiagram({
+  focusedRing = null,
+}: BlueprintDiagramProps = {}) {
   return (
     <div className="flex flex-col items-center">
       <svg
@@ -551,6 +623,13 @@ export function MotionFlowDiagram() {
         <defs>
           <filter id="bpMotionGlow" x="-30%" y="-30%" width="160%" height="160%">
             <feGaussianBlur stdDeviation="2.1" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+          <filter id="bpTracerGlow" x="-60%" y="-60%" width="220%" height="220%">
+            <feGaussianBlur stdDeviation="1.8" result="blur" />
             <feMerge>
               <feMergeNode in="blur" />
               <feMergeNode in="SourceGraphic" />
@@ -569,38 +648,63 @@ export function MotionFlowDiagram() {
           </marker>
         </defs>
 
-        {/* Fine circular orbital guide */}
+        {/* Fine circular orbital guide drifting clockwise with silky precision */}
         <circle
           cx="90"
           cy="72"
           r="59"
           fill="none"
           stroke="#72A9E0"
-          strokeWidth="0.6"
+          strokeWidth="0.65"
           strokeDasharray="2.5 3.5"
-          strokeOpacity="0.45"
+          strokeOpacity="0.46"
+          className="bp-orbit-ring-drift"
         />
 
-        {/* Curved Motion Direction Arrows (fixed architectural CAD diagram) */}
+        {/* Curved Motion Direction Arrows (fixed geometry + silky clockwise light tracers) */}
         <g>
           <path
             d="M 102 14 A 58 58 0 0 1 138 35"
             fill="none"
-            stroke="#D6EDFF"
-            strokeWidth="1.25"
+            stroke="#A5D2FF"
+            strokeWidth="1.1"
+            strokeOpacity="0.62"
+            markerEnd="url(#bpFlowArrow)"
+          />
+          <path
+            d="M 102 14 A 58 58 0 0 1 138 35"
+            fill="none"
+            stroke="#F4FAFF"
+            strokeWidth="1.55"
+            strokeLinecap="round"
+            filter="url(#bpTracerGlow)"
+            className="bp-flow-tracer-1"
+          />
+          <path
+            d="M 74 128 A 58 58 0 0 1 38 103"
+            fill="none"
+            stroke="#A5D2FF"
+            strokeWidth="1.1"
+            strokeOpacity="0.62"
             markerEnd="url(#bpFlowArrow)"
           />
           <path
             d="M 74 128 A 58 58 0 0 1 38 103"
             fill="none"
-            stroke="#D6EDFF"
-            strokeWidth="1.25"
-            markerEnd="url(#bpFlowArrow)"
+            stroke="#F4FAFF"
+            strokeWidth="1.55"
+            strokeLinecap="round"
+            filter="url(#bpTracerGlow)"
+            className="bp-flow-tracer-2"
           />
         </g>
 
         {/* Fixed Exact Projected Interlocked CAD Sculpture */}
-        <ProjectedWireframeGroup runs={MOTION_RUNS} filterId="bpMotionGlow" />
+        <ProjectedWireframeGroup
+          runs={MOTION_RUNS}
+          filterId="bpMotionGlow"
+          focusedRing={focusedRing}
+        />
       </svg>
 
       <div className="mt-1.5 text-center">
@@ -608,7 +712,11 @@ export function MotionFlowDiagram() {
           Continuous Flow
         </p>
         <p className="mt-1 text-[8.5px] font-light uppercase tracking-[0.18em] text-[#7DA6D4]">
-          Lead &nbsp;&middot;&nbsp; Protect &nbsp;&middot;&nbsp; Grow
+          <span className="bp-pillar-1">Lead</span>
+          <span className="mx-1.5 text-[#7DA6D4]/55">&middot;</span>
+          <span className="bp-pillar-2">Protect</span>
+          <span className="mx-1.5 text-[#7DA6D4]/55">&middot;</span>
+          <span className="bp-pillar-3">Grow</span>
         </p>
       </div>
     </div>
@@ -619,9 +727,15 @@ export function MotionFlowDiagram() {
  * Isometric Cutaway Cross-Section Detail (Section A-A)
  * depicting the exact smooth rounded-oblong architectural ring profiles
  * (ZED Outer Frame: 18 mm × 8 mm; NHIC Inner Core: 11.25 mm × 5 mm, exact 8:5 ratio)
- * with tangential curved walls and CAD section hatching.
+ * with tangential curved walls, silky satin light sheen, and focus syncing.
  */
-export function CrossSectionDetailDiagram() {
+export function CrossSectionDetailDiagram({
+  isOpen = true,
+  focusedRing = null,
+}: BlueprintDiagramProps = {}) {
+  const outerOpacity = focusedRing === "nhic" ? 0.34 : 1;
+  const innerOpacity = focusedRing === "zed" ? 0.34 : 1;
+
   return (
     <div className="flex flex-col items-center w-full">
       <svg
@@ -655,167 +769,205 @@ export function CrossSectionDetailDiagram() {
         </defs>
 
         {/* ================= UPPER SECTION: ZED OUTER FRAME (18 × 8 mm SMOOTH OBLONG) ================= */}
-        <g filter="url(#bpSectionGlow)">
-          {/* Smooth curved oblong tube shell meeting exact top (124.7, 34.1) & bottom (107.3, 57.9) tangents */}
-          <path
-            d="M 14 40 Q 70 25 124.7 34.1 L 107.3 57.9 Q 58 49 14 63 Z"
-            fill="url(#bpBodyFade)"
-            stroke="none"
-          />
-          {/* Top & bottom continuous smooth silhouette contours */}
-          <path
-            d="M 14 40 Q 70 25 124.7 34.1"
-            fill="none"
-            stroke="#AED7FF"
-            strokeWidth="1.0"
-            strokeOpacity="0.88"
-          />
-          <path
-            d="M 14 63 Q 58 49 107.3 57.9"
-            fill="none"
-            stroke="#8AC2FC"
-            strokeWidth="0.95"
-            strokeOpacity="0.78"
-          />
-          {/* Smooth curved longitudinal meridian guides tracing the rounded oblong surface */}
-          <path
-            d="M 18 48 Q 66 35 104 44"
-            fill="none"
-            stroke="#9FD0FF"
-            strokeWidth="0.55"
-            strokeOpacity="0.46"
-          />
-          <path
-            d="M 16 55 Q 60 43 97.5 53.5"
-            fill="none"
-            stroke="#85BDF8"
-            strokeWidth="0.65"
-            strokeOpacity="0.58"
-          />
-          {/* Exact smooth oblong hatched cut face (Section A-A, ZED t = 8 mm) */}
-          <ellipse
-            cx="116"
-            cy="46"
-            rx="20"
-            ry="10"
-            transform="rotate(-22 116 46)"
-            fill="#071B3E"
-            fillOpacity="0.72"
-          />
-          <ellipse
-            cx="116"
-            cy="46"
-            rx="20"
-            ry="10"
-            transform="rotate(-22 116 46)"
-            fill="url(#bpCadHatch)"
-            stroke="#EFF8FF"
-            strokeWidth="1.25"
-          />
-        </g>
+        <g
+          style={{
+            transitionProperty: "opacity, transform",
+            transitionDuration: isOpen ? "740ms" : "260ms",
+            transitionDelay: isOpen ? "560ms" : "0ms",
+            transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+            opacity: isOpen ? outerOpacity : 0,
+            transform: isOpen ? "translate3d(0, 0, 0)" : "translate3d(-10px, 6px, 0)",
+          }}
+        >
+          <g filter="url(#bpSectionGlow)">
+            <path
+              d="M 14 40 Q 70 25 124.7 34.1 L 107.3 57.9 Q 58 49 14 63 Z"
+              fill="url(#bpBodyFade)"
+              stroke="none"
+            />
+            <path
+              d="M 14 40 Q 70 25 124.7 34.1"
+              fill="none"
+              stroke="#AED7FF"
+              strokeWidth="1.0"
+              strokeOpacity="0.88"
+            />
+            {/* Silky metallic contour gleam drifting smoothly along the ZED oblong crown */}
+            <path
+              d="M 14 40 Q 70 25 124.7 34.1"
+              fill="none"
+              stroke="#F5FAFF"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              className="bp-section-sheen-outer"
+            />
+            <path
+              d="M 14 63 Q 58 49 107.3 57.9"
+              fill="none"
+              stroke="#8AC2FC"
+              strokeWidth="0.95"
+              strokeOpacity="0.78"
+            />
+            <path
+              d="M 18 48 Q 66 35 104 44"
+              fill="none"
+              stroke="#9FD0FF"
+              strokeWidth="0.55"
+              strokeOpacity="0.46"
+            />
+            <path
+              d="M 16 55 Q 60 43 97.5 53.5"
+              fill="none"
+              stroke="#85BDF8"
+              strokeWidth="0.65"
+              strokeOpacity="0.58"
+            />
+            <ellipse
+              cx="116"
+              cy="46"
+              rx="20"
+              ry="10"
+              transform="rotate(-22 116 46)"
+              fill="#071B3E"
+              fillOpacity="0.72"
+            />
+            <ellipse
+              cx="116"
+              cy="46"
+              rx="20"
+              ry="10"
+              transform="rotate(-22 116 46)"
+              fill="url(#bpCadHatch)"
+              stroke={focusedRing === "zed" ? "#FFFFFF" : "#EFF8FF"}
+              strokeWidth={focusedRing === "zed" ? "1.45" : "1.25"}
+            />
+          </g>
 
-        <line x1="138" y1="34.1" x2="154" y2="34.1" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
-        <line x1="138" y1="57.9" x2="154" y2="57.9" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
-        <line x1="148" y1="35.1" x2="148" y2="56.9" stroke="#B6DAFF" strokeWidth="0.85" />
-        <circle cx="148" cy="35.1" r="1.2" fill="#DDF0FF" />
-        <circle cx="148" cy="56.9" r="1.2" fill="#DDF0FF" />
-        <text
-          x="160"
-          y="44"
-          fill="#D4EAFE"
-          fontSize="9.5"
-          letterSpacing="0.06em"
-          fontWeight="300"
-        >
-          t = 8 mm
-        </text>
-        <text
-          x="160"
-          y="55"
-          fill="#7CA9D8"
-          fontSize="6.4"
-          letterSpacing="0.14em"
-          fontWeight="400"
-        >
-          ZED · OUTER FRAME
-        </text>
+          <g className="bp-caliper-outer">
+            <line x1="138" y1="34.1" x2="154" y2="34.1" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
+            <line x1="138" y1="57.9" x2="154" y2="57.9" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
+            <line x1="148" y1="35.1" x2="148" y2="56.9" stroke="#B6DAFF" strokeWidth="0.85" />
+            <circle cx="148" cy="35.1" r="1.2" fill="#DDF0FF" />
+            <circle cx="148" cy="56.9" r="1.2" fill="#DDF0FF" />
+          </g>
+          <text
+            x="160"
+            y="44"
+            fill="#D4EAFE"
+            fontSize="9.5"
+            letterSpacing="0.06em"
+            fontWeight="300"
+          >
+            t = 8 mm
+          </text>
+          <text
+            x="160"
+            y="55"
+            fill="#7CA9D8"
+            fontSize="6.4"
+            letterSpacing="0.14em"
+            fontWeight="400"
+          >
+            ZED · OUTER FRAME
+          </text>
+        </g>
 
         {/* ================= LOWER SECTION: NHIC INNER CORE (11.25 × 5 mm SMOOTH OBLONG, EXACT 5:8 RATIO) ================= */}
-        <g filter="url(#bpSectionGlow)">
-          {/* Smooth curved oblong tube shell meeting exact top (121.4, 98.6) & bottom (110.6, 113.4) tangents */}
-          <path
-            d="M 28 103 Q 76 92 121.4 98.6 L 110.6 113.4 Q 68 107 28 117 Z"
-            fill="url(#bpBodyFade)"
-            stroke="none"
-          />
-          <path
-            d="M 28 103 Q 76 92 121.4 98.6"
-            fill="none"
-            stroke="#AED7FF"
-            strokeWidth="0.95"
-            strokeOpacity="0.85"
-          />
-          <path
-            d="M 28 117 Q 68 107 110.6 113.4"
-            fill="none"
-            stroke="#8AC2FC"
-            strokeWidth="0.9"
-            strokeOpacity="0.74"
-          />
-          <path
-            d="M 30 110 Q 72 100 104.4 110.7"
-            fill="none"
-            stroke="#85BDF8"
-            strokeWidth="0.6"
-            strokeOpacity="0.54"
-          />
-          {/* Exact smooth oblong hatched cut face (Section A-A, NHIC t = 5 mm) */}
-          <ellipse
-            cx="116"
-            cy="106"
-            rx="12.5"
-            ry="6.25"
-            transform="rotate(-22 116 106)"
-            fill="#071B3E"
-            fillOpacity="0.72"
-          />
-          <ellipse
-            cx="116"
-            cy="106"
-            rx="12.5"
-            ry="6.25"
-            transform="rotate(-22 116 106)"
-            fill="url(#bpCadHatch)"
-            stroke="#EFF8FF"
-            strokeWidth="1.2"
-          />
-        </g>
+        <g
+          style={{
+            transitionProperty: "opacity, transform",
+            transitionDuration: isOpen ? "740ms" : "260ms",
+            transitionDelay: isOpen ? "690ms" : "0ms",
+            transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+            opacity: isOpen ? innerOpacity : 0,
+            transform: isOpen ? "translate3d(0, 0, 0)" : "translate3d(-10px, 6px, 0)",
+          }}
+        >
+          <g filter="url(#bpSectionGlow)">
+            <path
+              d="M 28 103 Q 76 92 121.4 98.6 L 110.6 113.4 Q 68 107 28 117 Z"
+              fill="url(#bpBodyFade)"
+              stroke="none"
+            />
+            <path
+              d="M 28 103 Q 76 92 121.4 98.6"
+              fill="none"
+              stroke="#AED7FF"
+              strokeWidth="0.95"
+              strokeOpacity="0.85"
+            />
+            {/* Silky metallic contour gleam drifting smoothly along the NHIC oblong crown */}
+            <path
+              d="M 28 103 Q 76 92 121.4 98.6"
+              fill="none"
+              stroke="#F5FAFF"
+              strokeWidth="1.45"
+              strokeLinecap="round"
+              className="bp-section-sheen-inner"
+            />
+            <path
+              d="M 28 117 Q 68 107 110.6 113.4"
+              fill="none"
+              stroke="#8AC2FC"
+              strokeWidth="0.9"
+              strokeOpacity="0.74"
+            />
+            <path
+              d="M 30 110 Q 72 100 104.4 110.7"
+              fill="none"
+              stroke="#85BDF8"
+              strokeWidth="0.6"
+              strokeOpacity="0.54"
+            />
+            <ellipse
+              cx="116"
+              cy="106"
+              rx="12.5"
+              ry="6.25"
+              transform="rotate(-22 116 106)"
+              fill="#071B3E"
+              fillOpacity="0.72"
+            />
+            <ellipse
+              cx="116"
+              cy="106"
+              rx="12.5"
+              ry="6.25"
+              transform="rotate(-22 116 106)"
+              fill="url(#bpCadHatch)"
+              stroke={focusedRing === "nhic" ? "#FFFFFF" : "#EFF8FF"}
+              strokeWidth={focusedRing === "nhic" ? "1.4" : "1.2"}
+            />
+          </g>
 
-        <line x1="136" y1="98.6" x2="154" y2="98.6" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
-        <line x1="136" y1="113.4" x2="154" y2="113.4" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
-        <line x1="148" y1="99.6" x2="148" y2="112.4" stroke="#B6DAFF" strokeWidth="0.85" />
-        <circle cx="148" cy="99.6" r="1.2" fill="#DDF0FF" />
-        <circle cx="148" cy="112.4" r="1.2" fill="#DDF0FF" />
-        <text
-          x="160"
-          y="104"
-          fill="#D4EAFE"
-          fontSize="9.5"
-          letterSpacing="0.06em"
-          fontWeight="300"
-        >
-          t = 5 mm
-        </text>
-        <text
-          x="160"
-          y="115"
-          fill="#7CA9D8"
-          fontSize="6.4"
-          letterSpacing="0.14em"
-          fontWeight="400"
-        >
-          NHIC · INNER CORE
-        </text>
+          <g className="bp-caliper-inner">
+            <line x1="136" y1="98.6" x2="154" y2="98.6" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
+            <line x1="136" y1="113.4" x2="154" y2="113.4" stroke="#7EB1E6" strokeWidth="0.65" strokeOpacity="0.7" />
+            <line x1="148" y1="99.6" x2="148" y2="112.4" stroke="#B6DAFF" strokeWidth="0.85" />
+            <circle cx="148" cy="99.6" r="1.2" fill="#DDF0FF" />
+            <circle cx="148" cy="112.4" r="1.2" fill="#DDF0FF" />
+          </g>
+          <text
+            x="160"
+            y="104"
+            fill="#D4EAFE"
+            fontSize="9.5"
+            letterSpacing="0.06em"
+            fontWeight="300"
+          >
+            t = 5 mm
+          </text>
+          <text
+            x="160"
+            y="115"
+            fill="#7CA9D8"
+            fontSize="6.4"
+            letterSpacing="0.14em"
+            fontWeight="400"
+          >
+            NHIC · INNER CORE
+          </text>
+        </g>
       </svg>
 
       <p className="mt-1.5 text-[9px] font-normal uppercase tracking-[0.22em] text-[#9DC3E8]">
