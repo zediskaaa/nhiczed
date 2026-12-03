@@ -45,7 +45,7 @@ export interface SculptureSequenceCommand {
 
 export interface RingGlowCommand {
   id: number;
-  /** "nhic" = Outer Ring (Ø 240 mm, t = 8 mm); "zed" = Inner Ring (Ø 180 mm, t = 5 mm); "both" = both rings softly in harmony. */
+  /** "zed" = Outer Ring (Ø 240 mm, t = 8 mm); "nhic" = Inner Ring (Ø 180 mm, t = 5 mm); "both" = both rings softly in harmony. */
   target: "zed" | "nhic" | "both";
 }
 
@@ -365,7 +365,7 @@ export function IntertwinedRingsScene({
     camera.lookAt(0, 0, 0);
 
     // Exact shared Option IV CAD geometries — identical 1:1 to Blueprint 3D Wireframe & Orthographic Specs
-    // Outer Ring (NHIC): Ø 240 mm, t = 8 mm chamfered bar | Inner Ring (ZED): Ø 180 mm, t = 5 mm chamfered bar
+    // Outer Ring (ZED): Ø 240 mm, t = 8 mm chamfered bar | Inner Ring (NHIC): Ø 180 mm, t = 5 mm chamfered bar
     const outerRingGeometry = createSculptedRingGeometry(OUTER_RING_SPEC, {
       curveSegments: isLowPowerDevice ? 180 : 240,
       profileSegments: isLowPowerDevice ? 28 : 36,
@@ -402,7 +402,7 @@ export function IntertwinedRingsScene({
     const sculptureGroup = new THREE.Group();
     scene.add(sculptureGroup);
 
-    // Ring A = Outer Ring (NHIC, Ø 240 mm, t = 8 mm); Ring B = Inner Ring (ZED, Ø 180 mm, t = 5 mm)
+    // Ring A = Outer Ring (ZED, Ø 240 mm, t = 8 mm); Ring B = Inner Ring (NHIC, Ø 180 mm, t = 5 mm)
     const ringAMesh = new THREE.Mesh(outerRingGeometry, handleA.material);
     ringAMesh.castShadow = true;
     ringAMesh.receiveShadow = true;
@@ -883,10 +883,10 @@ export function IntertwinedRingsScene({
     let lastTimestamp = performance.now();
     let rafId: number | null = null;
 
-    // Personal Signature Ring Highlight Pulse State (NHIC = Outer Ring A, ZED = Inner Ring B)
+    // Personal Signature Ring Highlight Pulse State (ZED = Outer Ring A, NHIC = Inner Ring B)
     let appliedRingGlowId = -1;
-    let nhicGlowElapsed = -1;
     let zedGlowElapsed = -1;
+    let nhicGlowElapsed = -1;
     const RING_GLOW_DURATION_SEC = 2.4;
 
     const evalRingGlowEnvelope = (elapsedSec: number): { intensity: number; sweepRad: number } => {
@@ -1118,27 +1118,27 @@ export function IntertwinedRingsScene({
       handleB.uniforms.uTime.value = shaderTime;
       handleInner.uniforms.uTime.value = shaderTime;
 
-      // Update Signature Personal Ring Glow (NHIC = Outer Ring A, ZED = Inner Ring B)
+      // Update Signature Personal Ring Glow (ZED = Outer Ring A, NHIC = Inner Ring B)
       if (isSequencePlaying || isEntranceActive) {
-        nhicGlowElapsed = -1;
         zedGlowElapsed = -1;
+        nhicGlowElapsed = -1;
         handleA.uniforms.uHighlightGlow.value = 0;
         handleB.uniforms.uHighlightGlow.value = 0;
       } else {
-        if (nhicGlowElapsed >= 0) {
-          nhicGlowElapsed += dt;
-          if (nhicGlowElapsed >= RING_GLOW_DURATION_SEC) nhicGlowElapsed = -1;
-        }
         if (zedGlowElapsed >= 0) {
           zedGlowElapsed += dt;
           if (zedGlowElapsed >= RING_GLOW_DURATION_SEC) zedGlowElapsed = -1;
         }
-        const nhicGlow = evalRingGlowEnvelope(nhicGlowElapsed);
+        if (nhicGlowElapsed >= 0) {
+          nhicGlowElapsed += dt;
+          if (nhicGlowElapsed >= RING_GLOW_DURATION_SEC) nhicGlowElapsed = -1;
+        }
         const zedGlow = evalRingGlowEnvelope(zedGlowElapsed);
-        handleA.uniforms.uHighlightGlow.value = nhicGlow.intensity;
-        handleA.uniforms.uHighlightSweep.value = nhicGlow.sweepRad;
-        handleB.uniforms.uHighlightGlow.value = zedGlow.intensity;
-        handleB.uniforms.uHighlightSweep.value = zedGlow.sweepRad;
+        const nhicGlow = evalRingGlowEnvelope(nhicGlowElapsed);
+        handleA.uniforms.uHighlightGlow.value = zedGlow.intensity;
+        handleA.uniforms.uHighlightSweep.value = zedGlow.sweepRad;
+        handleB.uniforms.uHighlightGlow.value = nhicGlow.intensity;
+        handleB.uniforms.uHighlightSweep.value = nhicGlow.sweepRad;
       }
 
       // Feed authoritative choreography offsets cleanly (Entrance OR Evolution, never competing!)

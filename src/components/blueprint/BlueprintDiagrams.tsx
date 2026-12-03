@@ -162,7 +162,7 @@ function ProjectedWireframeGroup({
   return (
     <g filter={`url(#${filterId})`}>
       {runs.map((run, idx) => {
-        const isInner = run.ring === "zed";
+        const isInner = run.ring === "nhic";
         return (
           <g key={idx}>
             <path
@@ -215,7 +215,7 @@ interface MiniRingBlueprintIconProps {
 
 /**
  * Miniature glowing wireframe ring emblem used inside the right-hand
- * CONCEPT / DESIGN INTENT panel for OUTER RING — NHIC and INNER RING — ZED.
+ * CONCEPT / DESIGN INTENT panel for OUTER RING — ZED and INNER RING — NHIC.
  */
 export function MiniRingBlueprintIcon({
   variant,
@@ -599,8 +599,13 @@ export function MotionFlowDiagram() {
           />
         </g>
 
-        {/* Exact Projected Interlocked CAD Sculpture */}
-        <ProjectedWireframeGroup runs={MOTION_RUNS} filterId="bpMotionGlow" />
+        {/* Exact Projected Interlocked CAD Sculpture flowing continuously clockwise */}
+        <g
+          className="animate-blueprint-orbit-cw"
+          style={{ transformOrigin: "90px 72px" }}
+        >
+          <ProjectedWireframeGroup runs={MOTION_RUNS} filterId="bpMotionGlow" />
+        </g>
       </svg>
 
       <div className="mt-1.5 text-center">

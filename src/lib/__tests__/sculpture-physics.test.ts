@@ -28,12 +28,16 @@ describe("Option IV Unified CAD Geometry & Orthographic Specification", () => {
     expect(Math.abs(extents.centerMm[1])).toBeLessThan(1.5);
     expect(Math.abs(extents.centerMm[2])).toBeLessThan(1.5);
 
-    // Inner Ring (ZED) exact Ø 180 mm outer diameter
+    // Identity check: Outer Ring = ZED (Ø 240 mm, t = 8 mm), Inner Ring = NHIC (Ø 180 mm, t = 5 mm)
+    expect(OUTER_RING_SPEC.id).toBe("zed");
+    expect(INNER_RING_SPEC.id).toBe("nhic");
+
+    // Inner Ring (NHIC) exact Ø 180 mm outer diameter
     const innerOuterDiameterMm =
       (INNER_RING_SPEC.mm.majorRadius + INNER_RING_SPEC.mm.halfWidth) * 2;
     expect(innerOuterDiameterMm).toBeCloseTo(180, 1);
 
-    // Section A-A exact thickness t = 8 mm (NHIC) & t = 5 mm (ZED) and exact 8:5 band ratio
+    // Section A-A exact thickness t = 8 mm (ZED) & t = 5 mm (NHIC) and exact 8:5 band ratio
     expect(OUTER_RING_SPEC.mm.halfDepth * 2).toBeCloseTo(8.0, 2);
     expect(INNER_RING_SPEC.mm.halfDepth * 2).toBeCloseTo(5.0, 2);
     expect(OUTER_RING_SPEC.mm.halfWidth / INNER_RING_SPEC.mm.halfWidth).toBeCloseTo(
@@ -77,6 +81,82 @@ describe("Interlocked Hollow-Ring Rigid-Body Physics Engine", () => {
 
     // Strict zero-penetration invariant across all 40×36 unequal solid capsule pairs
     expect(minClearanceObserved).toBeGreaterThan(0.03);
+  });
+
+  it("executes smooth continuous clockwise orbital flow matching the Motion Diagram across full 360° cycles", () => {
+    const physics = new InterlockedSculpturePhysics(SCULPTURE_CAD_SPEC);
+    let maxStepAngle = 0;
+    let minClearance = Number.POSITIVE_INFINITY;
+    let wrappedOnce = false;
+    let prevFlow = 0;
+    let prevQuat = physics
+      .step({
+        dt: 1 / 60,
+        state: "ambient",
+        ambientPhase: 0,
+        orbitSpeed: 0.18,
+        yawAmplitude: 0.56,
+        pitchAmplitude: 0.24,
+        independentPulseSpeed: 0.34,
+        floatAmplitude: 0.11,
+        motionScale: 1,
+        pointerX: 0,
+        pointerY: 0,
+        cinematicGroupYaw: 0,
+        cinematicGroupPitch: 0,
+        cinematicRingSpreadZ: 0,
+        cinematicRingTiltDelta: 0,
+      })
+      .groupQuaternion.clone();
+
+    // Verify clockwise direction after 1 second: top vector (0, 1, 0) moves into +X (clockwise in screen space)
+    let xAfter1Sec = 0;
+
+    // Simulate 30 seconds at 60fps (> 1 full 360° clockwise revolution)
+    for (let i = 1; i <= 1800; i++) {
+      const out = physics.step({
+        dt: 1 / 60,
+        state: "ambient",
+        ambientPhase: i * (1 / 60),
+        orbitSpeed: 0.18,
+        yawAmplitude: 0.56,
+        pitchAmplitude: 0.24,
+        independentPulseSpeed: 0.34,
+        floatAmplitude: 0.11,
+        motionScale: 1,
+        pointerX: 0,
+        pointerY: 0,
+        cinematicGroupYaw: 0,
+        cinematicGroupPitch: 0,
+        cinematicRingSpreadZ: 0,
+        cinematicRingTiltDelta: 0,
+      });
+
+      if (i === 60) {
+        // Compute local Z-rotated top point from groupQuaternion
+        const topVec = { x: 0, y: 1, z: 0 };
+        const q = out.groupQuaternion;
+        const ix = q.w * topVec.x + q.y * topVec.z - q.z * topVec.y;
+        const iy = q.w * topVec.y + q.z * topVec.x - q.x * topVec.z;
+        const iz = q.w * topVec.z + q.x * topVec.y - q.y * topVec.x;
+        const iw = -q.x * topVec.x - q.y * topVec.y - q.z * topVec.z;
+        xAfter1Sec = ix * q.w + iw * -q.x + iy * -q.z - iz * -q.y;
+      }
+
+      if (out.flowAngleRad < prevFlow - Math.PI) {
+        wrappedOnce = true;
+      }
+      prevFlow = out.flowAngleRad;
+
+      maxStepAngle = Math.max(maxStepAngle, prevQuat.angleTo(out.groupQuaternion));
+      minClearance = Math.min(minClearance, out.minSurfaceClearance);
+      prevQuat = out.groupQuaternion.clone();
+    }
+
+    expect(xAfter1Sec).toBeGreaterThan(0.15); // Strictly clockwise (top moves toward right)
+    expect(wrappedOnce).toBe(true); // Completed full continuous 360° orbit
+    expect(maxStepAngle).toBeLessThan(0.04); // Zero snap across 2π wrap!
+    expect(minClearance).toBeGreaterThan(0.03);
   });
 
   it("remains smooth and vibration-free under extreme rapid dragging, direction reversals, and rotational boundaries", () => {

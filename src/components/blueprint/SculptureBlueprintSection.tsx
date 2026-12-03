@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BlueprintEmblemMark,
   CrossSectionDetailDiagram,
@@ -25,8 +25,8 @@ interface KeySpecificationRow {
 }
 
 const KEY_SPECIFICATIONS: KeySpecificationRow[] = [
-  { label: "Outer Ring (NHIC)", value: "Ø 240 mm" },
-  { label: "Inner Ring (ZED)", value: "Ø 180 mm" },
+  { label: "Outer Ring (ZED)", value: "Ø 240 mm" },
+  { label: "Inner Ring (NHIC)", value: "Ø 180 mm" },
   { label: "Section Thickness", value: "8 mm / 5 mm" },
   { label: "Material (Concept)", value: "Brushed Metal / Anodized Alloy" },
   { label: "Finish", value: "Satin / High Polish" },
@@ -36,12 +36,18 @@ const KEY_SPECIFICATIONS: KeySpecificationRow[] = [
  * Functional Blueprint-Inspired Concept Section — "The Intertwined Rings"
  * ----------------------------------------------------------------------------
  * Faithfully translates the architectural CAD concept sheet into a live,
- * responsive web presentation combining a real-time 3D GLSL wireframe canvas,
- * interactive NHIC/ZED callouts & design-intent emphasis, orthographic views,
- * motion flow diagram, cutaway cross-section profile, and key specifications.
+ * responsive web presentation combining a real-time clockwise-flowing 3D GLSL
+ * wireframe canvas, live-tracked ZED (Outer) / NHIC (Inner) callouts & design
+ * intent, exact 3D orthographic views, continuous-flow motion diagram,
+ * cutaway cross-section profile, and key specifications.
  */
 export function SculptureBlueprintSection() {
   const sectionRef = useRef<HTMLElement>(null);
+  const outerLeaderRef = useRef<SVGPolylineElement>(null);
+  const outerDotRef = useRef<SVGCircleElement>(null);
+  const innerLeaderRef = useRef<SVGPolylineElement>(null);
+  const innerDotRef = useRef<SVGCircleElement>(null);
+
   const [isRevealed, setIsRevealed] = useState(false);
   const [hoveredRing, setHoveredRing] = useState<BlueprintFocusedRing>(null);
   const [pinnedRing, setPinnedRing] = useState<BlueprintFocusedRing>(null);
@@ -68,6 +74,38 @@ export function SculptureBlueprintSection() {
   const togglePin = (ring: "nhic" | "zed") => {
     setPinnedRing((current) => (current === ring ? null : ring));
   };
+
+  // Zero-re-render live tracking of leader dots onto the clockwise-orbiting 3D rings
+  const handleAnchorsFrame = useCallback(
+    (outerX: number, outerY: number, innerX: number, innerY: number) => {
+      const ox = outerX.toFixed(1);
+      const oy = outerY.toFixed(1);
+      const ix = innerX.toFixed(1);
+      const iy = innerY.toFixed(1);
+
+      if (outerLeaderRef.current) {
+        outerLeaderRef.current.setAttribute(
+          "points",
+          `124,72 146,72 ${ox},${oy}`
+        );
+      }
+      if (outerDotRef.current) {
+        outerDotRef.current.setAttribute("cx", ox);
+        outerDotRef.current.setAttribute("cy", oy);
+      }
+      if (innerLeaderRef.current) {
+        innerLeaderRef.current.setAttribute(
+          "points",
+          `478,196 454,196 ${ix},${iy}`
+        );
+      }
+      if (innerDotRef.current) {
+        innerDotRef.current.setAttribute("cx", ix);
+        innerDotRef.current.setAttribute("cy", iy);
+      }
+    },
+    []
+  );
 
   return (
     <section
@@ -154,9 +192,9 @@ export function SculptureBlueprintSection() {
             </h2>
 
             <p className="mt-6 text-[13px] sm:text-[13.5px] font-light leading-[1.72] text-[#B7D2EE]/88 max-w-[290px]">
-              A unified sculpture of two interlocking rings&mdash;NHIC and
-              ZED&mdash;expressing a continuous relationship of support,
-              movement, and shared growth.
+              A unified sculpture of two interlocking rings&mdash;ZED embracing
+              NHIC within&mdash;moving in continuous orbital flow to express
+              support, balance, and shared growth.
             </p>
           </div>
 
@@ -173,7 +211,7 @@ export function SculptureBlueprintSection() {
                 }}
               />
 
-              {/* Subtle Technical Drafting Guide Lines, Orbital Arrows, Floor Ellipses & Callout Leaders */}
+              {/* Subtle Technical Drafting Guide Lines, Orbital Arrows, Floor Ellipses & Live Callout Leaders */}
               <svg
                 viewBox="0 0 600 492"
                 className="pointer-events-none absolute inset-0 w-full h-full overflow-visible"
@@ -222,7 +260,7 @@ export function SculptureBlueprintSection() {
                   strokeOpacity="0.34"
                 />
 
-                {/* Fine Concentric Outer Circular Construction Guide */}
+                {/* Fine Concentric Outer Circular Construction Guides */}
                 <circle
                   cx="296"
                   cy="242"
@@ -243,7 +281,7 @@ export function SculptureBlueprintSection() {
                   strokeOpacity="0.2"
                 />
 
-                {/* Directional Orbital Motion Guide Arrows (Top-Right & Bottom-Left) */}
+                {/* Directional Clockwise Orbital Motion Guide Arrows (Top-Right & Bottom-Left) */}
                 <path
                   d="M 318 46 A 196 196 0 0 1 408 92"
                   fill="none"
@@ -283,30 +321,7 @@ export function SculptureBlueprintSection() {
                   strokeOpacity="0.42"
                 />
 
-                {/* Leader Line -> Outer Ring (NHIC) [projected directly onto 3D outer band] */}
-                <g
-                  style={{
-                    opacity: focusedRing === "zed" ? 0.36 : 1,
-                    transition: "opacity 320ms ease",
-                  }}
-                >
-                  <polyline
-                    points="124,72 146,72 184.2,118.8"
-                    fill="none"
-                    stroke="#D6ECFF"
-                    strokeWidth={focusedRing === "nhic" ? "1.35" : "0.95"}
-                    strokeOpacity={focusedRing === "nhic" ? "0.98" : "0.82"}
-                  />
-                  <circle
-                    cx="184.2"
-                    cy="118.8"
-                    r={focusedRing === "nhic" ? "4" : "3"}
-                    fill="#F2F9FF"
-                    filter="url(#bpDotGlow)"
-                  />
-                </g>
-
-                {/* Leader Line -> Inner Ring (ZED) [projected directly onto 3D inner band] */}
+                {/* Live Leader Line -> Outer Ring (ZED) */}
                 <g
                   style={{
                     opacity: focusedRing === "nhic" ? 0.36 : 1,
@@ -314,70 +329,68 @@ export function SculptureBlueprintSection() {
                   }}
                 >
                   <polyline
-                    points="478,196 446,196 406.9,240.7"
+                    ref={outerLeaderRef}
+                    points="124,72 146,72 184.2,118.8"
                     fill="none"
                     stroke="#D6ECFF"
                     strokeWidth={focusedRing === "zed" ? "1.35" : "0.95"}
                     strokeOpacity={focusedRing === "zed" ? "0.98" : "0.82"}
                   />
                   <circle
+                    ref={outerDotRef}
+                    cx="184.2"
+                    cy="118.8"
+                    r={focusedRing === "zed" ? "4" : "3"}
+                    fill="#F2F9FF"
+                    filter="url(#bpDotGlow)"
+                  />
+                </g>
+
+                {/* Live Leader Line -> Inner Ring (NHIC) */}
+                <g
+                  style={{
+                    opacity: focusedRing === "zed" ? 0.36 : 1,
+                    transition: "opacity 320ms ease",
+                  }}
+                >
+                  <polyline
+                    ref={innerLeaderRef}
+                    points="478,196 454,196 406.9,240.7"
+                    fill="none"
+                    stroke="#D6ECFF"
+                    strokeWidth={focusedRing === "nhic" ? "1.35" : "0.95"}
+                    strokeOpacity={focusedRing === "nhic" ? "0.98" : "0.82"}
+                  />
+                  <circle
+                    ref={innerDotRef}
                     cx="406.9"
                     cy="240.7"
-                    r={focusedRing === "zed" ? "4" : "3"}
+                    r={focusedRing === "nhic" ? "4" : "3"}
                     fill="#F2F9FF"
                     filter="url(#bpDotGlow)"
                   />
                 </g>
               </svg>
 
-              {/* Real-Time 3D GLSL Blueprint Wireframe Ring Sculpture */}
+              {/* Real-Time 3D GLSL Blueprint Wireframe Ring Sculpture (Clockwise Continuous Flow) */}
               <div className="relative z-10 w-full h-full">
-                <BlueprintRingCanvas focusedRing={focusedRing} />
+                <BlueprintRingCanvas
+                  focusedRing={focusedRing}
+                  onAnchorsFrame={handleAnchorsFrame}
+                />
               </div>
 
-              {/* Interactive Blueprint Callout Pill — NHIC (Outer Ring) */}
-              <button
-                type="button"
-                aria-pressed={pinnedRing === "nhic"}
-                aria-label="Highlight Outer Ring: NHIC — Presence, support, and stability"
-                onClick={() => togglePin("nhic")}
-                onMouseEnter={() => setHoveredRing("nhic")}
-                onMouseLeave={() => setHoveredRing(null)}
-                onFocus={() => setHoveredRing("nhic")}
-                onBlur={() => setHoveredRing(null)}
-                className="absolute z-20 top-[11%] left-[2%] sm:left-[4%] inline-flex items-center justify-center min-h-[34px] px-4 sm:px-5 rounded-full text-[11px] sm:text-[12px] font-light uppercase tracking-[0.26em] transition-all duration-300 cursor-pointer"
-                style={{
-                  backgroundColor:
-                    focusedRing === "nhic"
-                      ? "rgba(22, 62, 128, 0.72)"
-                      : "rgba(6, 22, 52, 0.64)",
-                  border: `1px solid ${
-                    focusedRing === "nhic"
-                      ? "rgba(222, 242, 255, 0.85)"
-                      : "rgba(164, 212, 255, 0.52)"
-                  }`,
-                  color: "#EFF8FF",
-                  boxShadow:
-                    focusedRing === "nhic"
-                      ? "0 0 20px rgba(102, 178, 255, 0.34)"
-                      : "0 4px 16px rgba(2, 10, 26, 0.45)",
-                  backdropFilter: "blur(8px)",
-                }}
-              >
-                NHIC
-              </button>
-
-              {/* Interactive Blueprint Callout Pill — ZED (Inner Ring) */}
+              {/* Interactive Blueprint Callout Pill — ZED (Outer Ring) */}
               <button
                 type="button"
                 aria-pressed={pinnedRing === "zed"}
-                aria-label="Highlight Inner Ring: ZED — Perspective, growth, and identity"
+                aria-label="Highlight Outer Ring: ZED — Presence, support, and stability"
                 onClick={() => togglePin("zed")}
                 onMouseEnter={() => setHoveredRing("zed")}
                 onMouseLeave={() => setHoveredRing(null)}
                 onFocus={() => setHoveredRing("zed")}
                 onBlur={() => setHoveredRing(null)}
-                className="absolute z-20 top-[36.5%] right-[1%] sm:right-[2%] inline-flex items-center justify-center min-h-[34px] px-4 sm:px-5 rounded-full text-[11px] sm:text-[12px] font-light uppercase tracking-[0.26em] transition-all duration-300 cursor-pointer"
+                className="absolute z-20 top-[11%] left-[2%] sm:left-[4%] inline-flex items-center justify-center min-h-[34px] px-4 sm:px-5 rounded-full text-[11px] sm:text-[12px] font-light uppercase tracking-[0.26em] transition-all duration-300 cursor-pointer"
                 style={{
                   backgroundColor:
                     focusedRing === "zed"
@@ -398,6 +411,38 @@ export function SculptureBlueprintSection() {
               >
                 ZED
               </button>
+
+              {/* Interactive Blueprint Callout Pill — NHIC (Inner Ring) */}
+              <button
+                type="button"
+                aria-pressed={pinnedRing === "nhic"}
+                aria-label="Highlight Inner Ring: NHIC — Perspective, growth, and identity"
+                onClick={() => togglePin("nhic")}
+                onMouseEnter={() => setHoveredRing("nhic")}
+                onMouseLeave={() => setHoveredRing(null)}
+                onFocus={() => setHoveredRing("nhic")}
+                onBlur={() => setHoveredRing(null)}
+                className="absolute z-20 top-[36.5%] right-[1%] sm:right-[2%] inline-flex items-center justify-center min-h-[34px] px-4 sm:px-5 rounded-full text-[11px] sm:text-[12px] font-light uppercase tracking-[0.26em] transition-all duration-300 cursor-pointer"
+                style={{
+                  backgroundColor:
+                    focusedRing === "nhic"
+                      ? "rgba(22, 62, 128, 0.72)"
+                      : "rgba(6, 22, 52, 0.64)",
+                  border: `1px solid ${
+                    focusedRing === "nhic"
+                      ? "rgba(222, 242, 255, 0.85)"
+                      : "rgba(164, 212, 255, 0.52)"
+                  }`,
+                  color: "#EFF8FF",
+                  boxShadow:
+                    focusedRing === "nhic"
+                      ? "0 0 20px rgba(102, 178, 255, 0.34)"
+                      : "0 4px 16px rgba(2, 10, 26, 0.45)",
+                  backdropFilter: "blur(8px)",
+                }}
+              >
+                NHIC
+              </button>
             </div>
           </div>
 
@@ -408,37 +453,7 @@ export function SculptureBlueprintSection() {
               Intent
             </h3>
 
-            {/* Outer Ring — NHIC Intent Row */}
-            <button
-              type="button"
-              aria-pressed={pinnedRing === "nhic"}
-              onClick={() => togglePin("nhic")}
-              onMouseEnter={() => setHoveredRing("nhic")}
-              onMouseLeave={() => setHoveredRing(null)}
-              onFocus={() => setHoveredRing("nhic")}
-              onBlur={() => setHoveredRing(null)}
-              className="group w-full flex items-center gap-4 py-5 text-left border-b border-[#8AC4FF]/16 transition-colors duration-300 cursor-pointer rounded-sm"
-            >
-              <MiniRingBlueprintIcon
-                variant="outer"
-                isActive={focusedRing === "nhic"}
-              />
-              <div>
-                <p
-                  className="text-[11px] font-medium uppercase tracking-[0.18em] transition-colors duration-300"
-                  style={{
-                    color: focusedRing === "nhic" ? "#FFFFFF" : "#E5F3FF",
-                  }}
-                >
-                  Outer Ring &mdash; NHIC
-                </p>
-                <p className="mt-1.5 text-[12.5px] sm:text-[13px] font-light leading-[1.6] text-[#A8C7E8]">
-                  Symbolizes presence, support, and stability.
-                </p>
-              </div>
-            </button>
-
-            {/* Inner Ring — ZED Intent Row */}
+            {/* Outer Ring — ZED Intent Row */}
             <button
               type="button"
               aria-pressed={pinnedRing === "zed"}
@@ -450,7 +465,7 @@ export function SculptureBlueprintSection() {
               className="group w-full flex items-center gap-4 py-5 text-left border-b border-[#8AC4FF]/16 transition-colors duration-300 cursor-pointer rounded-sm"
             >
               <MiniRingBlueprintIcon
-                variant="inner"
+                variant="outer"
                 isActive={focusedRing === "zed"}
               />
               <div>
@@ -460,7 +475,37 @@ export function SculptureBlueprintSection() {
                     color: focusedRing === "zed" ? "#FFFFFF" : "#E5F3FF",
                   }}
                 >
-                  Inner Ring &mdash; ZED
+                  Outer Ring &mdash; ZED
+                </p>
+                <p className="mt-1.5 text-[12.5px] sm:text-[13px] font-light leading-[1.6] text-[#A8C7E8]">
+                  Symbolizes presence, support, and stability.
+                </p>
+              </div>
+            </button>
+
+            {/* Inner Ring — NHIC Intent Row */}
+            <button
+              type="button"
+              aria-pressed={pinnedRing === "nhic"}
+              onClick={() => togglePin("nhic")}
+              onMouseEnter={() => setHoveredRing("nhic")}
+              onMouseLeave={() => setHoveredRing(null)}
+              onFocus={() => setHoveredRing("nhic")}
+              onBlur={() => setHoveredRing(null)}
+              className="group w-full flex items-center gap-4 py-5 text-left border-b border-[#8AC4FF]/16 transition-colors duration-300 cursor-pointer rounded-sm"
+            >
+              <MiniRingBlueprintIcon
+                variant="inner"
+                isActive={focusedRing === "nhic"}
+              />
+              <div>
+                <p
+                  className="text-[11px] font-medium uppercase tracking-[0.18em] transition-colors duration-300"
+                  style={{
+                    color: focusedRing === "nhic" ? "#FFFFFF" : "#E5F3FF",
+                  }}
+                >
+                  Inner Ring &mdash; NHIC
                 </p>
                 <p className="mt-1.5 text-[12.5px] sm:text-[13px] font-light leading-[1.6] text-[#A8C7E8]">
                   Symbolizes perspective, growth, and identity.
@@ -470,9 +515,10 @@ export function SculptureBlueprintSection() {
 
             {/* Together Synthesis */}
             <p className="pt-5 text-[12.5px] sm:text-[13px] font-light leading-[1.72] text-[#B8D3EF]/90">
-              Together, the two rings form a continuous, interconnected
-              system&mdash;where stability enables growth, and a growing
-              perspective brings renewed strength and identity.
+              Together, the two rings move in a continuous, interconnected
+              orbit&mdash;where ZED&rsquo;s steady support creates space to grow,
+              and NHIC&rsquo;s evolving perspective brings renewed balance,
+              strength, and shared identity.
             </p>
           </div>
         </div>

@@ -9,8 +9,8 @@ import * as THREE from "three";
  *
  * Verified Architectural Specifications:
  *   • Overall Envelope (Front × Side × Top):  Ø 240 mm × 200 mm × 90 mm
- *   • Outer Ring — NHIC:  Ø 240 mm nominal span, chamfered bar t = 8 mm (18.0 mm face)
- *   • Inner Ring — ZED:   Ø 180 mm exact outer diameter, chamfered bar t = 5 mm (11.25 mm face, exact 5:8 ratio)
+ *   • Outer Ring — ZED:   Ø 240 mm nominal span, chamfered bar t = 8 mm (18.0 mm face)
+ *   • Inner Ring — NHIC:  Ø 180 mm exact outer diameter, chamfered bar t = 5 mm (11.25 mm face, exact 5:8 ratio)
  *   • Topology:           Mathematically verified Hopf link (|Gauss Linking Number| === 1.00)
  *   • Rigid-Body Gap:     >= 7.4 mm conservative capsule clearance (> 10 mm actual surface gap)
  *
@@ -116,12 +116,12 @@ function makeRingSpec(config: {
 }
 
 /**
- * Outer Ring — NHIC
+ * Outer Ring — ZED
  * Ø 240 mm architectural outer span, Section A-A thickness t = 8 mm (18.0 mm radial band).
  */
 export const OUTER_RING_SPEC: ArchitecturalRingSpec = makeRingSpec({
-  id: "nhic",
-  label: "Outer Ring — NHIC",
+  id: "zed",
+  label: "Outer Ring — ZED",
   nominalDiameter: 240,
   majorRadiusMm: 114.65,
   minorRadiusMm: 86.75,
@@ -136,13 +136,13 @@ export const OUTER_RING_SPEC: ArchitecturalRingSpec = makeRingSpec({
 });
 
 /**
- * Inner Ring — ZED
+ * Inner Ring — NHIC
  * Ø 180 mm exact outer diameter ((84.375 + 5.625) * 2 = 180.0 mm),
- * Section A-A thickness t = 5 mm (11.25 mm radial band — exact 5:8 proportion vs NHIC).
+ * Section A-A thickness t = 5 mm (11.25 mm radial band — exact 5:8 proportion vs ZED).
  */
 export const INNER_RING_SPEC: ArchitecturalRingSpec = makeRingSpec({
-  id: "zed",
-  label: "Inner Ring — ZED",
+  id: "nhic",
+  label: "Inner Ring — NHIC",
   nominalDiameter: 180,
   majorRadiusMm: 84.375,
   minorRadiusMm: 58.25,

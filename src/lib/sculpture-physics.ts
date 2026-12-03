@@ -126,13 +126,13 @@ export interface RingContactAnalysis {
   minSurfaceClearance: number;
   closestPointOuter: THREE.Vector3;
   closestPointInner: THREE.Vector3;
-  /** Unit normal pointing from Inner Ring (ZED) toward Outer Ring (NHIC) at closest approach. */
+  /** Unit normal pointing from Inner Ring (NHIC) toward Outer Ring (ZED) at closest approach. */
   normalInnerToOuter: THREE.Vector3;
 }
 
 /**
  * Computes exact narrow-phase hollow-ring clearance across all compound capsule segments
- * of Outer Ring (NHIC) and Inner Ring (ZED) given their current rigid-body matrices.
+ * of Outer Ring (ZED) and Inner Ring (NHIC) given their current rigid-body matrices.
  */
 export function evaluateHollowRingClearance(
   localChainOuter: THREE.Vector3[],
@@ -221,10 +221,12 @@ export interface SculpturePhysicsStepInput {
 export interface SculpturePhysicsOutput {
   groupQuaternion: THREE.Quaternion;
   groupPosition: THREE.Vector3;
-  /** Outer Ring — NHIC (Ø 240 mm, t = 8 mm). */
+  /** Outer Ring — ZED (Ø 240 mm, t = 8 mm). */
   ringA: RingPhysicsPose;
-  /** Inner Ring — ZED (Ø 180 mm, t = 5 mm). */
+  /** Inner Ring — NHIC (Ø 180 mm, t = 5 mm). */
   ringB: RingPhysicsPose;
+  /** Current continuous clockwise orbital flow angle in radians [0..2π), matching the Motion Diagram. */
+  flowAngleRad: number;
   minSurfaceClearance: number;
   contactImpulseStrength: number;
 }
@@ -238,7 +240,9 @@ const MAX_ANGULAR_VEL = 4.2;
 
 /**
  * Fixed-timestep rigid-body & interaction coordinator for the asymmetric
- * Hopf-interlocked NHIC (Outer Ø 240 mm, t = 8 mm) & ZED (Inner Ø 180 mm, t = 5 mm) rings.
+ * Hopf-interlocked ZED (Outer Ø 240 mm, t = 8 mm) & NHIC (Inner Ø 180 mm, t = 5 mm) rings.
+ * - Executes the blueprint Motion Diagram's Continuous Clockwise Orbital Flow with
+ *   subtle 3D studio precession and harmonic ring-to-ring breathing.
  * - Uses Quaternion SLERP + critically-damped tracking (zeta = 1.0) so dragging is
  *   completely free of shaking, oscillation, or recursive boundary snaps.
  * - Uses exact unequal compound hollow-ring capsule collision detection (40×36 segments)
@@ -256,6 +260,9 @@ export class InterlockedSculpturePhysics {
   private currentGroupQuat = new THREE.Quaternion();
   private targetGroupQuat = new THREE.Quaternion();
   private groupPosition = new THREE.Vector3();
+
+  // Continuous clockwise orbital flow angle [0..2π) following the blueprint Motion Diagram
+  private continuousFlowAngle = 0;
 
   // Smooth user drag state (progressive hydraulic resistance on delta, never recursive tanh)
   private dragYaw = 0;
@@ -317,6 +324,7 @@ export class InterlockedSculpturePhysics {
     ringTiltDelta: number
   ): void {
     this.ambientBlend = 0;
+    this.continuousFlowAngle = 0;
     this.dragYaw = 0;
     this.dragPitch = 0;
     this.dragVelYaw = 0;
@@ -458,7 +466,7 @@ export class InterlockedSculpturePhysics {
   }
 
   /**
-   * Composes Outer Ring (NHIC) pose around its exact Option IV CAD equilibrium.
+   * Composes Outer Ring (ZED) pose around its exact Option IV CAD equilibrium.
    */
   private composeOuterPose(
     inPlaneBreath: number,
@@ -485,7 +493,7 @@ export class InterlockedSculpturePhysics {
   }
 
   /**
-   * Composes Inner Ring (ZED) pose around its exact Option IV CAD equilibrium.
+   * Composes Inner Ring (NHIC) pose around its exact Option IV CAD equilibrium.
    */
   private composeInnerPose(
     inPlaneBreath: number,
@@ -538,6 +546,7 @@ export class InterlockedSculpturePhysics {
       groupPosition: this.groupPosition,
       ringA: { quaternion: this.quatOuter, position: this.posOuter },
       ringB: { quaternion: this.quatInner, position: this.posInner },
+      flowAngleRad: this.continuousFlowAngle,
       minSurfaceClearance: this.lastClearance,
       contactImpulseStrength: this.lastContactImpulse,
     };
@@ -614,21 +623,25 @@ export class InterlockedSculpturePhysics {
       this.dragVelPitch = 0;
     }
 
-    // Restrained sculptural poise so the iconic Front CAD silhouette stays unmistakable at rest
-    // while breathing gently in 3D space (full 360° user drag still unlocks every angle!)
+    // Continuous Clockwise Orbital Flow directly following the Blueprint Motion Diagram
+    // ("CONTINUOUS FLOW · INTERCONNECT · SUPPORT · GROW": negative Z roll moves top -> right, bottom -> left).
+    // Smoothly pauses under user drag or cinematics via ambientBlend and resumes seamlessly with zero snap.
+    const clockwiseFlowSpeed =
+      (0.24 + input.orbitSpeed * 0.22) * Math.max(0.5, input.motionScale);
+    this.continuousFlowAngle =
+      (this.continuousFlowAngle + dt * clockwiseFlowSpeed * this.ambientBlend) %
+      (Math.PI * 2);
+
+    // Subtle synchronized 3D studio precession so light sweeps cleanly across the chamfered bevels
     const ambYaw =
-      (Math.sin(input.ambientPhase * input.orbitSpeed * 1.65) *
-        Math.min(0.28, input.yawAmplitude * 0.45) +
-        Math.sin(input.ambientPhase * input.orbitSpeed * 0.72) * 0.08) *
+      (Math.sin(input.ambientPhase * input.orbitSpeed * 1.45) *
+        Math.min(0.22, input.yawAmplitude * 0.36) +
+        Math.sin(input.ambientPhase * input.orbitSpeed * 0.65) * 0.06) *
       this.ambientBlend;
     const ambPitch =
-      (Math.cos(input.ambientPhase * input.orbitSpeed * 1.35) *
-        Math.min(0.14, input.pitchAmplitude * 0.55) +
-        Math.sin(input.ambientPhase * input.orbitSpeed * 0.58) * 0.035) *
-      this.ambientBlend;
-    const ambRoll =
-      Math.sin(input.ambientPhase * input.orbitSpeed * 0.92) *
-      0.035 *
+      (Math.cos(input.ambientPhase * input.orbitSpeed * 1.2) *
+        Math.min(0.12, input.pitchAmplitude * 0.48) +
+        Math.sin(input.ambientPhase * input.orbitSpeed * 0.52) * 0.03) *
       this.ambientBlend;
 
     const totalYaw =
@@ -642,7 +655,7 @@ export class InterlockedSculpturePhysics {
       this.dragPitch +
       input.cinematicGroupPitch;
 
-    this.groupEulerTmp.set(totalPitch, totalYaw, ambRoll, "YXZ");
+    this.groupEulerTmp.set(totalPitch, totalYaw, -this.continuousFlowAngle, "YXZ");
     this.targetGroupQuat.setFromEuler(this.groupEulerTmp);
 
     const slerpStiffness = isUserHolding

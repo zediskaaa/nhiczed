@@ -151,6 +151,10 @@
   transform-origin: center;
 }
 
+.animate-blueprint-orbit-cw {
+  animation: blueprint-orbit-drift 24s linear infinite;
+}
+
 .animate-blueprint-breathe {
   animation: blueprint-glow-breathe 5.5s ease-in-out infinite;
 }
@@ -165,5 +169,8 @@
   .animate-blueprint-orbit,
   .animate-blueprint-breathe {
     animation: none !important;
+  }
+  .animate-blueprint-orbit-cw {
+    animation: blueprint-orbit-drift 48s linear infinite;
   }
 }

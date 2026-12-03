@@ -6,12 +6,23 @@ import {
   INNER_RING_SPEC,
   OUTER_RING_SPEC,
   createSculptedRingGeometry,
+  evalRingSpinePoint,
 } from "@/lib/sculpture-geometry";
 
 export type BlueprintFocusedRing = "nhic" | "zed" | null;
 
-interface BlueprintRingCanvasProps {
+export interface BlueprintRingCanvasProps {
   focusedRing: BlueprintFocusedRing;
+  /**
+   * Direct zero-re-render callback streaming live projected SVG viewBox (600×492)
+   * anchor coordinates on the moving Outer Ring (ZED) and Inner Ring (NHIC).
+   */
+  onAnchorsFrame?: (
+    outerX: number,
+    outerY: number,
+    innerX: number,
+    innerY: number
+  ) => void;
 }
 
 /** Shared camera constants so SVG callout leader anchors project 1:1 onto the 3D CAD rings. */
@@ -19,6 +30,13 @@ export const BLUEPRINT_CAMERA_FOV_DEG = 36;
 export const BLUEPRINT_CAMERA_Z_DESKTOP = 10.65;
 export const BLUEPRINT_CAMERA_Z_MOBILE = 12.6;
 export const BLUEPRINT_CAMERA_Y = 0.04;
+
+const SVG_W = 600;
+const SVG_H = 492;
+const OUTER_ELBOW_X = 146;
+const OUTER_ELBOW_Y = 72;
+const INNER_ELBOW_X = 454;
+const INNER_ELBOW_Y = 196;
 
 const BLUEPRINT_VERTEX_SHADER = /* glsl */ `
   varying vec2 vUv;
@@ -56,7 +74,6 @@ const BLUEPRINT_FRAGMENT_SHADER = /* glsl */ `
     vec2 gridDeriv = max(fwidth(gridCoord), vec2(0.0001));
     vec2 gridDist = abs(fract(gridCoord - 0.5) - 0.5) / gridDeriv;
     float wireLine = 1.0 - min(min(gridDist.x, gridDist.y), 1.0);
-    // Subtle major meridian division every 4th quad for authentic CAD drafting clarity
     vec2 majorCoord = gridCoord * 0.25;
     vec2 majorDeriv = max(fwidth(majorCoord), vec2(0.0001));
     vec2 majorDist = abs(fract(majorCoord - 0.5) - 0.5) / majorDeriv;
@@ -66,7 +83,7 @@ const BLUEPRINT_FRAGMENT_SHADER = /* glsl */ `
     float fresnelSoft = pow(max(0.0, 1.0 - ndotv), 1.95);
     float fresnelCrisp = pow(max(0.0, 1.0 - ndotv), 4.1);
 
-    // 3. Directional blueprint studio crests (upper-left & lower-left bright ice-white highlights)
+    // 3. Directional blueprint studio crests
     vec3 L1 = normalize(vec3(-0.62, 0.72, 0.65));
     vec3 L2 = normalize(vec3(-0.52, -0.68, 0.56));
     vec3 L3 = normalize(vec3(0.76, 0.16, 0.52));
@@ -76,13 +93,12 @@ const BLUEPRINT_FRAGMENT_SHADER = /* glsl */ `
     float crest3 = pow(max(0.0, dot(N, normalize(L3 + V))), 14.0);
     float studioCrest = crest1 * 0.92 + crest2 * 0.58 + crest3 * 0.36;
 
-    // 4. Restrained periodic grazing light sweep across the sculpture (once every ~7.5s)
+    // 4. Restrained periodic grazing light sweep across the sculpture
     float sweepCycle = mod(uTime * 0.135, 1.0);
     float sweepCenter = -2.2 + sweepCycle * 4.8;
     float diagCoord = vWorldPos.x * 0.62 + vWorldPos.y * 0.52;
     float sweepGlow = exp(-pow((diagCoord - sweepCenter) / 0.52, 2.0)) * 0.28;
 
-    // Cohesive architectural blueprint color ramp (deep sapphire body -> cerulean wire -> ice-white rim)
     vec3 deepBlueprint = vec3(0.08, 0.24, 0.52);
     vec3 wireBlue = vec3(0.42, 0.73, 1.0);
     vec3 iceWhite = vec3(0.88, 0.96, 1.0);
@@ -110,14 +126,22 @@ const BLUEPRINT_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
-export function BlueprintRingCanvas({ focusedRing }: BlueprintRingCanvasProps) {
+export function BlueprintRingCanvas({
+  focusedRing,
+  onAnchorsFrame,
+}: BlueprintRingCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const focusedRef = useRef<BlueprintFocusedRing>(focusedRing);
+  const anchorsCallbackRef = useRef(onAnchorsFrame);
   const [webglFallback, setWebglFallback] = useState(false);
 
   useEffect(() => {
     focusedRef.current = focusedRing;
   }, [focusedRing]);
+
+  useEffect(() => {
+    anchorsCallbackRef.current = onAnchorsFrame;
+  }, [onAnchorsFrame]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -144,12 +168,17 @@ export function BlueprintRingCanvas({ focusedRing }: BlueprintRingCanvasProps) {
     canvas.className = "block w-full h-full";
     canvas.setAttribute(
       "aria-label",
-      "3D blueprint wireframe rendering of the intertwined NHIC outer ring (Ø 240 mm, t = 8 mm) and ZED inner ring (Ø 180 mm, t = 5 mm)"
+      "3D blueprint wireframe rendering of the intertwined ZED outer ring (Ø 240 mm, t = 8 mm) and NHIC inner ring (Ø 180 mm, t = 5 mm) flowing continuously clockwise"
     );
     container.appendChild(canvas);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(BLUEPRINT_CAMERA_FOV_DEG, 1, 0.1, 60);
+    const camera = new THREE.PerspectiveCamera(
+      BLUEPRINT_CAMERA_FOV_DEG,
+      SVG_W / SVG_H,
+      0.1,
+      60
+    );
     camera.position.set(0, BLUEPRINT_CAMERA_Y, BLUEPRINT_CAMERA_Z_DESKTOP);
     camera.lookAt(0, 0, 0);
 
@@ -157,6 +186,7 @@ export function BlueprintRingCanvas({ focusedRing }: BlueprintRingCanvasProps) {
     scene.add(sculptureGroup);
 
     // Exact shared Option IV CAD geometries — 1:1 twin of the Hero 3D PBR sculpture!
+    // Outer Ring = ZED (Ø 240 mm, t = 8 mm) | Inner Ring = NHIC (Ø 180 mm, t = 5 mm)
     const outerGeo = createSculptedRingGeometry(OUTER_RING_SPEC, {
       curveSegments: 160,
       profileSegments: 28,
@@ -202,7 +232,6 @@ export function BlueprintRingCanvas({ focusedRing }: BlueprintRingCanvasProps) {
     const innerBackMat = makePassMat(innerShared, -1);
     const innerFrontMat = makePassMat(innerShared, 1);
 
-    // Exact CAD equilibrium poses from OUTER_RING_SPEC & INNER_RING_SPEC (true Hopf link, zero penetration!)
     const outerPivot = new THREE.Group();
     outerPivot.rotation.set(
       OUTER_RING_SPEC.equilibrium.rotationRad[0],
@@ -241,6 +270,99 @@ export function BlueprintRingCanvas({ focusedRing }: BlueprintRingCanvasProps) {
 
     sculptureGroup.add(outerPivot, innerPivot);
 
+    // Pre-sample centerline spine rings for zero-allocation real-time callout anchor tracking
+    const outerSpineLocal: THREE.Vector3[] = [];
+    for (let i = 0; i < 48; i++) {
+      const t = (i / 48) * Math.PI * 2;
+      outerSpineLocal.push(
+        evalRingSpinePoint(
+          t,
+          OUTER_RING_SPEC.majorRadius,
+          OUTER_RING_SPEC.minorRadius,
+          OUTER_RING_SPEC.ovalFullness,
+          new THREE.Vector3()
+        )
+      );
+    }
+    const innerSpineLocal: THREE.Vector3[] = [];
+    for (let i = 0; i < 40; i++) {
+      const t = (i / 40) * Math.PI * 2;
+      innerSpineLocal.push(
+        evalRingSpinePoint(
+          t,
+          INNER_RING_SPEC.majorRadius,
+          INNER_RING_SPEC.minorRadius,
+          INNER_RING_SPEC.ovalFullness,
+          new THREE.Vector3()
+        )
+      );
+    }
+    const projTmp = new THREE.Vector3();
+
+    let smoothOuterX = 184.2;
+    let smoothOuterY = 118.8;
+    let smoothInnerX = 406.9;
+    let smoothInnerY = 240.7;
+
+    const projectNearestAnchor = (
+      localPts: THREE.Vector3[],
+      worldMatrix: THREE.Matrix4,
+      targetX: number,
+      targetY: number
+    ): [number, number] => {
+      let bestDistSq = Number.POSITIVE_INFINITY;
+      let bestX = targetX;
+      let bestY = targetY;
+
+      for (let i = 0; i < localPts.length; i++) {
+        projTmp.copy(localPts[i]).applyMatrix4(worldMatrix).project(camera);
+        const sx = (projTmp.x * 0.5 + 0.5) * SVG_W;
+        const sy = (0.5 - projTmp.y * 0.5) * SVG_H;
+        const dx = sx - targetX;
+        const dy = sy - targetY;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestX = sx;
+          bestY = sy;
+        }
+      }
+      return [bestX, bestY];
+    };
+
+    const syncLiveAnchors = (dt: number, instant = false) => {
+      const cb = anchorsCallbackRef.current;
+      if (!cb) return;
+      sculptureGroup.updateMatrixWorld(true);
+      const [ox, oy] = projectNearestAnchor(
+        outerSpineLocal,
+        outerPivot.matrixWorld,
+        OUTER_ELBOW_X,
+        OUTER_ELBOW_Y
+      );
+      const [ix, iy] = projectNearestAnchor(
+        innerSpineLocal,
+        innerPivot.matrixWorld,
+        INNER_ELBOW_X,
+        INNER_ELBOW_Y
+      );
+
+      if (instant) {
+        smoothOuterX = ox;
+        smoothOuterY = oy;
+        smoothInnerX = ix;
+        smoothInnerY = iy;
+      } else {
+        const a = 1 - Math.exp(-20 * dt);
+        smoothOuterX += (ox - smoothOuterX) * a;
+        smoothOuterY += (oy - smoothOuterY) * a;
+        smoothInnerX += (ix - smoothInnerX) * a;
+        smoothInnerY += (iy - smoothInnerY) * a;
+      }
+
+      cb(smoothOuterX, smoothOuterY, smoothInnerX, smoothInnerY);
+    };
+
     const updateSize = () => {
       const w = container.clientWidth || 520;
       const h = container.clientHeight || 420;
@@ -251,6 +373,7 @@ export function BlueprintRingCanvas({ focusedRing }: BlueprintRingCanvasProps) {
           ? BLUEPRINT_CAMERA_Z_MOBILE
           : BLUEPRINT_CAMERA_Z_DESKTOP;
       camera.updateProjectionMatrix();
+      syncLiveAnchors(0.016, true);
     };
     updateSize();
 
@@ -267,6 +390,7 @@ export function BlueprintRingCanvas({ focusedRing }: BlueprintRingCanvasProps) {
     let isVisible = false;
     let rafId: number | null = null;
     let elapsed = 0;
+    let flowAngle = 0;
     let lastNow = performance.now();
     let smoothOuterEmph = 1.0;
     let smoothInnerEmph = 1.0;
@@ -280,26 +404,33 @@ export function BlueprintRingCanvas({ focusedRing }: BlueprintRingCanvasProps) {
 
       const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
       lastNow = now;
-      const speedScale = calmer ? 0.25 : 1.0;
+      const speedScale = calmer ? 0.5 : 1.0;
       elapsed += dt * speedScale;
+      // Exact Continuous Clockwise Orbital Flow matching the Hero 3D sculpture & Motion Diagram
+      flowAngle = (flowAngle + dt * 0.27 * speedScale) % (Math.PI * 2);
 
       outerShared.uTime.value = elapsed;
       innerShared.uTime.value = elapsed;
 
+      // ZED = Outer Ring (Ø 240 mm, t = 8 mm) | NHIC = Inner Ring (Ø 180 mm, t = 5 mm)
       const focus = focusedRef.current;
-      const targetOuter = focus === "nhic" ? 1.28 : focus === "zed" ? 0.58 : 1.0;
-      const targetInner = focus === "zed" ? 1.34 : focus === "nhic" ? 0.54 : 1.0;
+      const targetOuter = focus === "zed" ? 1.3 : focus === "nhic" ? 0.56 : 1.0;
+      const targetInner = focus === "nhic" ? 1.34 : focus === "zed" ? 0.54 : 1.0;
       const emphAlpha = 1 - Math.exp(-5.5 * dt);
       smoothOuterEmph += (targetOuter - smoothOuterEmph) * emphAlpha;
       smoothInnerEmph += (targetInner - smoothInnerEmph) * emphAlpha;
       outerShared.uEmphasis.value = smoothOuterEmph;
       innerShared.uEmphasis.value = smoothInnerEmph;
 
-      // Ultra-restrained architectural sculptural breathing (preserves exact CAD framing & callout alignment)
-      sculptureGroup.rotation.y = Math.sin(elapsed * 0.42) * 0.065;
-      sculptureGroup.rotation.x = Math.cos(elapsed * 0.34) * 0.035;
+      // Apply YXZ order: pure clockwise orbital flow in screen plane (-flowAngle around Z)
+      // paired with restrained 3D CAD precession & subtle floating cadence
+      sculptureGroup.rotation.order = "YXZ";
+      sculptureGroup.rotation.z = -flowAngle;
+      sculptureGroup.rotation.y = Math.sin(elapsed * 0.42) * 0.14;
+      sculptureGroup.rotation.x = Math.cos(elapsed * 0.34) * 0.08;
       sculptureGroup.position.y = Math.sin(elapsed * 0.55) * 0.035;
 
+      syncLiveAnchors(dt, false);
       renderer.render(scene, camera);
     };
 
@@ -337,6 +468,7 @@ export function BlueprintRingCanvas({ focusedRing }: BlueprintRingCanvasProps) {
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     // Render one clean initial frame immediately so first paint is never blank
+    syncLiveAnchors(0.016, true);
     renderer.render(scene, camera);
 
     return () => {
@@ -364,7 +496,7 @@ export function BlueprintRingCanvas({ focusedRing }: BlueprintRingCanvasProps) {
         <svg
           viewBox="0 0 420 340"
           className="w-full max-w-[420px] h-auto"
-          aria-label="Blueprint wireframe rendering of the intertwined NHIC outer ring and ZED inner ring"
+          aria-label="Blueprint wireframe rendering of the intertwined ZED outer ring and NHIC inner ring"
         >
           <defs>
             <filter id="bpFallbackGlow" x="-30%" y="-30%" width="160%" height="160%">
@@ -375,50 +507,55 @@ export function BlueprintRingCanvas({ focusedRing }: BlueprintRingCanvasProps) {
               </feMerge>
             </filter>
           </defs>
-          <ellipse
-            cx="206"
-            cy="166"
-            rx="132"
-            ry="104"
-            transform="rotate(-10 206 166)"
-            fill="none"
-            stroke="#9FD2FF"
-            strokeWidth="16"
-            strokeOpacity="0.22"
-            filter="url(#bpFallbackGlow)"
-          />
-          <ellipse
-            cx="206"
-            cy="166"
-            rx="132"
-            ry="104"
-            transform="rotate(-10 206 166)"
-            fill="none"
-            stroke="#D9EEFF"
-            strokeWidth="1.6"
-          />
-          <ellipse
-            cx="248"
-            cy="196"
-            rx="94"
-            ry="62"
-            transform="rotate(38 248 196)"
-            fill="none"
-            stroke="#9FD2FF"
-            strokeWidth="10"
-            strokeOpacity="0.22"
-            filter="url(#bpFallbackGlow)"
-          />
-          <ellipse
-            cx="248"
-            cy="196"
-            rx="94"
-            ry="62"
-            transform="rotate(38 248 196)"
-            fill="none"
-            stroke="#E5F4FF"
-            strokeWidth="1.4"
-          />
+          <g
+            className="animate-blueprint-orbit-cw"
+            style={{ transformOrigin: "210px 170px" }}
+          >
+            <ellipse
+              cx="206"
+              cy="166"
+              rx="132"
+              ry="104"
+              transform="rotate(-10 206 166)"
+              fill="none"
+              stroke="#9FD2FF"
+              strokeWidth="16"
+              strokeOpacity="0.22"
+              filter="url(#bpFallbackGlow)"
+            />
+            <ellipse
+              cx="206"
+              cy="166"
+              rx="132"
+              ry="104"
+              transform="rotate(-10 206 166)"
+              fill="none"
+              stroke="#D9EEFF"
+              strokeWidth="1.6"
+            />
+            <ellipse
+              cx="248"
+              cy="196"
+              rx="94"
+              ry="62"
+              transform="rotate(38 248 196)"
+              fill="none"
+              stroke="#9FD2FF"
+              strokeWidth="10"
+              strokeOpacity="0.22"
+              filter="url(#bpFallbackGlow)"
+            />
+            <ellipse
+              cx="248"
+              cy="196"
+              rx="94"
+              ry="62"
+              transform="rotate(38 248 196)"
+              fill="none"
+              stroke="#E5F4FF"
+              strokeWidth="1.4"
+            />
+          </g>
         </svg>
       </div>
     );

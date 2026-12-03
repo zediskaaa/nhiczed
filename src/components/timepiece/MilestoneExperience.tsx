@@ -684,7 +684,7 @@ export function MilestoneExperience() {
         />
       ) : null}
 
-      {/* Minimalist Upper-Left Interactive Wordmark (NHIC -> Outer Ring, ZED -> Inner Ring, & -> both) */}
+      {/* Minimalist Upper-Left Interactive Wordmark (NHIC -> Inner Ring, ZED -> Outer Ring, & -> both) */}
       <header className="pointer-events-none relative z-10 w-full px-7 pt-6 sm:px-12 sm:pt-9 flex items-center justify-between">
         <h1
           ref={wordmarkRef}
@@ -707,7 +707,7 @@ export function MilestoneExperience() {
             type="button"
             disabled={isCinematicHudHidden}
             tabIndex={isCinematicHudHidden ? -1 : 0}
-            aria-label="Illuminate NHIC outer ring"
+            aria-label="Illuminate NHIC inner ring"
             onClick={() => handleIlluminateRing("nhic")}
             className="py-2 -my-2 pr-1.5 uppercase tracking-[0.28em] transition-all duration-500 cursor-pointer hover:text-white rounded-sm"
             style={{
@@ -744,7 +744,7 @@ export function MilestoneExperience() {
             type="button"
             disabled={isCinematicHudHidden}
             tabIndex={isCinematicHudHidden ? -1 : 0}
-            aria-label="Illuminate ZED inner ring"
+            aria-label="Illuminate ZED outer ring"
             onClick={() => handleIlluminateRing("zed")}
             className="py-2 -my-2 pl-1.5 uppercase tracking-[0.28em] transition-all duration-500 cursor-pointer hover:text-white rounded-sm"
             style={{
