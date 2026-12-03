@@ -775,6 +775,200 @@ class CinematicSoundEngine {
       osc.stop(t + tone.delay + tone.dur + 0.05);
     }
   }
+
+  /**
+   * Subtle tactile horological click + damped metallic resonance when selecting a color swatch.
+   */
+  public playSwatchSelect(slotIndex = 0): void {
+    if (this.muted) return;
+    if (!this.ctx || !this.dryBus || !this.wetSendBus) {
+      if (!this.unlock() || !this.ctx || !this.dryBus || !this.wetSendBus) {
+        return;
+      }
+    }
+    if (this.ctx.state !== "running") {
+      void this.ctx.resume();
+    }
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime + 0.005;
+    // Restrained pentatonic luxury chime cluster across the 6 swatches
+    const pitchTable = [392.0, 440.0, 493.88, 523.25, 587.33, 659.25];
+    const freq = pitchTable[Math.abs(slotIndex) % pitchTable.length];
+
+    const voice = ctx.createGain();
+    voice.gain.setValueAtTime(1.0, t);
+    voice.connect(this.dryBus);
+
+    const wet = ctx.createGain();
+    wet.gain.setValueAtTime(0.28, t);
+    voice.connect(wet);
+    wet.connect(this.wetSendBus);
+
+    // Micro tactile mechanical detent transient
+    const clickOsc = ctx.createOscillator();
+    clickOsc.type = "triangle";
+    clickOsc.frequency.setValueAtTime(1480, t);
+    clickOsc.frequency.exponentialRampToValueAtTime(420, t + 0.022);
+
+    const clickGain = ctx.createGain();
+    clickGain.gain.setValueAtTime(0.0001, t);
+    clickGain.gain.linearRampToValueAtTime(0.032, t + 0.003);
+    clickGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.028);
+
+    clickOsc.connect(clickGain);
+    clickGain.connect(voice);
+    clickOsc.start(t);
+    clickOsc.stop(t + 0.035);
+
+    // Warm muted harmonic shimmer tail
+    const bodyOsc = ctx.createOscillator();
+    bodyOsc.type = "sine";
+    bodyOsc.frequency.setValueAtTime(freq, t);
+
+    const bodyGain = ctx.createGain();
+    bodyGain.gain.setValueAtTime(0.0001, t);
+    bodyGain.gain.linearRampToValueAtTime(0.044, t + 0.012);
+    bodyGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+
+    bodyOsc.connect(bodyGain);
+    bodyGain.connect(voice);
+    bodyOsc.start(t);
+    bodyOsc.stop(t + 0.32);
+  }
+
+  /**
+   * Refined confirmation swell bridging smoothly from the Guess overlay into Phase 1 Awakening.
+   */
+  public playGuessConfirm(): void {
+    if (this.muted) return;
+    if (!this.ctx || !this.dryBus || !this.wetSendBus) {
+      if (!this.unlock() || !this.ctx || !this.dryBus || !this.wetSendBus) {
+        return;
+      }
+    }
+    if (this.ctx.state !== "running") {
+      void this.ctx.resume();
+    }
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime + 0.008;
+
+    const voice = ctx.createGain();
+    voice.gain.setValueAtTime(1.0, t);
+    voice.connect(this.dryBus);
+
+    const wet = ctx.createGain();
+    wet.gain.setValueAtTime(0.42, t);
+    voice.connect(wet);
+    wet.connect(this.wetSendBus);
+
+    // Smooth open-fifth confirmation resonance that hands off cleanly into the evolution sub-drone
+    const intervals = [
+      { freq: 220.0, amp: 0.055, delay: 0, dur: 0.92 },
+      { freq: 329.63, amp: 0.04, delay: 0.045, dur: 0.95 },
+      { freq: 440.0, amp: 0.026, delay: 0.095, dur: 0.86 },
+    ];
+
+    for (const item of intervals) {
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(item.freq, t + item.delay);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + item.delay);
+      g.gain.linearRampToValueAtTime(item.amp, t + item.delay + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + item.delay + item.dur);
+
+      osc.connect(g);
+      g.connect(voice);
+      osc.start(t + item.delay);
+      osc.stop(t + item.delay + item.dur + 0.06);
+    }
+  }
+
+  /**
+   * Restrained tonal accent accompanying the Guess Result inside the Celebration Modal.
+   * - Correct: luminous consonant harmonic bloom synchronized to the revealed edition.
+   * - Incorrect: warm, calm, neutral velvet resolution (never a harsh buzzer or failure cue).
+   */
+  public playGuessResultCue(
+    edition: SculptureEdition,
+    isCorrect: boolean
+  ): void {
+    if (this.muted) return;
+    if (!this.ctx || !this.dryBus || !this.wetSendBus) {
+      if (!this.unlock() || !this.ctx || !this.dryBus || !this.wetSendBus) {
+        return;
+      }
+    }
+    if (this.ctx.state !== "running") return;
+
+    const ctx = this.ctx;
+    const profile = resolveSoundProfileForEdition(edition);
+    const t = ctx.currentTime + 0.02;
+
+    const voice = ctx.createGain();
+    voice.gain.setValueAtTime(1.0, t);
+    voice.connect(this.dryBus);
+
+    const wet = ctx.createGain();
+    wet.gain.setValueAtTime(isCorrect ? 0.5 : 0.36, t);
+    voice.connect(wet);
+    wet.connect(this.wetSendBus);
+
+    if (isCorrect) {
+      const root = profile.rootHz * 4 * profile.chimeScale;
+      const chord = [
+        { freq: root, amp: 0.048, delay: 0, dur: 1.55 },
+        { freq: root * 1.25, amp: 0.036, delay: 0.07, dur: 1.65 }, // Major third warmth
+        { freq: root * 1.5, amp: 0.042, delay: 0.14, dur: 1.8 }, // Pure fifth shimmer
+        { freq: root * 2.25, amp: 0.022, delay: 0.21, dur: 1.75 }, // Luminous major 9th sparkle
+      ];
+      for (const note of chord) {
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(note.freq, t + note.delay);
+
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t + note.delay);
+        g.gain.linearRampToValueAtTime(note.amp, t + note.delay + 0.028);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + note.delay + note.dur);
+
+        osc.connect(g);
+        g.connect(voice);
+        osc.start(t + note.delay);
+        osc.stop(t + note.delay + note.dur + 0.06);
+      }
+    } else {
+      // Calm, dignified, warm velvet two-note cadence
+      const root = profile.rootHz * 3;
+      const lpf = ctx.createBiquadFilter();
+      lpf.type = "lowpass";
+      lpf.frequency.value = 1500;
+      lpf.connect(voice);
+
+      const notes = [
+        { freq: root * 1.125, amp: 0.036, delay: 0, dur: 0.72 },
+        { freq: root, amp: 0.042, delay: 0.13, dur: 1.15 },
+      ];
+      for (const note of notes) {
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(note.freq, t + note.delay);
+
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t + note.delay);
+        g.gain.linearRampToValueAtTime(note.amp, t + note.delay + 0.035);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + note.delay + note.dur);
+
+        osc.connect(g);
+        g.connect(lpf);
+        osc.start(t + note.delay);
+        osc.stop(t + note.delay + note.dur + 0.06);
+      }
+    }
+  }
 }
 
 export const cinematicAudio = new CinematicSoundEngine();

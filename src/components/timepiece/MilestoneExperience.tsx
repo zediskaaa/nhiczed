@@ -4,16 +4,26 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SpeakerHigh, SpeakerSlash } from "@phosphor-icons/react";
 import { CelebrationModal } from "@/components/celebration/CelebrationModal";
+import { GuessColorOverlay } from "@/components/guess/GuessColorOverlay";
 import type { SculptureSequenceCommand } from "@/components/three/IntertwinedRingsScene";
 import { CelebrateCrownButton } from "@/components/timepiece/CelebrateCrownButton";
 import { CountdownReadout } from "@/components/timepiece/CountdownReadout";
 import { MILESTONE_CONFIG } from "@/config/milestone.config";
 import {
+  CURATED_EDITION_LIST,
   MATERIAL_EDITION_PRESETS,
   getEditionByIdOrKey,
   resolveEditionForYearMonth,
 } from "@/editions/catalog";
 import type { EvolutionStyleId, SculptureEdition } from "@/editions/types";
+import { GUESS_COLOR_CONFIG } from "@/guess/config";
+import { generateGuessOptionsForMilestone } from "@/guess/options-generator";
+import {
+  clearMilestoneGuessRecord,
+  readMilestoneGuessRecord,
+  writeMilestoneGuessRecord,
+} from "@/guess/persistence";
+import type { PersistedMilestoneGuessRecord } from "@/guess/types";
 import { useTimepieceState } from "@/hooks/useTimepieceState";
 import { cinematicAudio } from "@/lib/cinematic-audio";
 import {
@@ -38,13 +48,12 @@ const DevEditionStudio = dynamic(
 );
 
 const ZERO_COUNTDOWN = breakDownSeconds(0, false);
-const SEEN_EDITION_STORAGE_KEY = "nhiczed:v1:seen-edition";
 const INITIAL_FALLBACK_EDITION = MATERIAL_EDITION_PRESETS["brushed-titanium"];
 
 export function MilestoneExperience() {
   const { snapshot, isHydrated } = useTimepieceState(MILESTONE_CONFIG);
 
-  // Authoritative calendar-driven monthly editions (never randomly regenerated)
+  // Authoritative overlapping-randomized calendar editions (deterministic across refreshes & devices)
   const calendarTargetEdition = useMemo(
     () =>
       resolveEditionForYearMonth(
@@ -65,13 +74,15 @@ export function MilestoneExperience() {
     [snapshot.previousEdition.year, snapshot.previousEdition.month]
   );
 
-  // Active 3D Sculpture Edition & Coordinated Sequence Command State
+  // Active 3D Sculpture Edition, Guess State & Coordinated Sequence Command State
   const [devOverrideEdition, setDevOverrideEdition] =
     useState<SculptureEdition | null>(null);
   const [sequenceCommand, setSequenceCommand] =
     useState<SculptureSequenceCommand | null>(null);
   const [isEvolutionActive, setIsEvolutionActive] = useState(false);
   const [isReplaySequenceRunning, setIsReplaySequenceRunning] = useState(false);
+  const [isGuessOverlayOpen, setIsGuessOverlayOpen] = useState(false);
+  const [guessStorageVersion, setGuessStorageVersion] = useState(0);
   const [isDevStudioOpen, setIsDevStudioOpen] = useState(false);
   const [isAudioMuted, setIsAudioMuted] = useState(false);
 
@@ -85,11 +96,55 @@ export function MilestoneExperience() {
     setIsAudioMuted(nextMuted);
   }, []);
 
-  const effectiveActiveEdition = devOverrideEdition ?? calendarTargetEdition;
+  // Persisted Guess & Reveal state for the currently active celebration milestone.
+  // Synchronous post-hydration read prevents any 1-frame flash of the upcoming color before reveal.
+  const activeGuessRecord: PersistedMilestoneGuessRecord | null = useMemo(() => {
+    void guessStorageVersion;
+    if (!isHydrated || snapshot.mode !== "celebration") return null;
+    return readMilestoneGuessRecord(snapshot.milestone.key);
+  }, [
+    isHydrated,
+    snapshot.mode,
+    snapshot.milestone.key,
+    guessStorageVersion,
+  ]);
+
+  const isCurrentMilestoneRevealed = Boolean(activeGuessRecord?.revealed);
+
+  // Surprise Concealment:
+  // On an active celebration day BEFORE the visitor completes or skips Guess the Color,
+  // keep the 3D sculpture, lighting, and atmosphere strictly in the PREVIOUS month's edition!
+  // On ordinary days (after the celebration day passes), always display the current monthly edition.
+  const isSurpriseConcealed =
+    isHydrated &&
+    snapshot.mode === "celebration" &&
+    devOverrideEdition === null &&
+    !isCurrentMilestoneRevealed &&
+    !isEvolutionActive;
+
+  const displayedEdition =
+    devOverrideEdition ??
+    (isSurpriseConcealed ? calendarPreviousEdition : calendarTargetEdition);
+
+  // Deterministic 6 circular metallic swatches for the active celebration milestone
+  const guessOptions = useMemo(() => {
+    if (snapshot.mode !== "celebration") return [];
+    const targetEd = devOverrideEdition ?? calendarTargetEdition;
+    return generateGuessOptionsForMilestone(
+      snapshot.milestone.key,
+      targetEd,
+      CURATED_EDITION_LIST,
+      GUESS_COLOR_CONFIG
+    );
+  }, [
+    snapshot.mode,
+    snapshot.milestone.key,
+    devOverrideEdition,
+    calendarTargetEdition,
+  ]);
 
   const commandCounterRef = useRef(0);
-  const hasCheckedInitialVisitRef = useRef(false);
-  const trackedCalendarKeyRef = useRef<string | null>(null);
+  const hasCheckedDevParamsRef = useRef(false);
   const activeReplayMilestoneRef = useRef<MilestoneIdentity | null>(null);
   const isCelebrateUnlockedRef = useRef(snapshot.isCelebrateUnlocked);
 
@@ -103,7 +158,8 @@ export function MilestoneExperience() {
       fromEdition: SculptureEdition,
       toEdition: SculptureEdition,
       styleOverride?: EvolutionStyleId | null,
-      playbackRate = 1.0
+      playbackRate = 1.0,
+      openModalOnReveal?: boolean
     ) => {
       commandCounterRef.current += 1;
       setIsEvolutionActive(kind === "evolve" || kind === "replay-full");
@@ -114,85 +170,65 @@ export function MilestoneExperience() {
         toEdition,
         styleOverride: styleOverride ?? null,
         playbackRate,
+        openModalOnReveal:
+          openModalOnReveal ?? kind === "replay-full",
       });
     },
     []
   );
 
-  // 1. Handle dev URL presets (?studio=1, ?edition=..., ?evolve=1) & First-Visit Monthly Evolution
+  // 1. Handle development-only URL presets (?studio=1, ?edition=..., ?evolve=1)
+  //    Never auto-evolves on normal celebration-day visits so the upcoming color remains a surprise!
   useEffect(() => {
-    if (!isHydrated || hasCheckedInitialVisitRef.current) return;
-    hasCheckedInitialVisitRef.current = true;
-    trackedCalendarKeyRef.current = calendarTargetEdition.id;
+    if (!isHydrated || hasCheckedDevParamsRef.current) return;
+    hasCheckedDevParamsRef.current = true;
 
     const isDevEnv = process.env.NODE_ENV !== "production";
+    if (!isDevEnv) return;
+
     const params = new URLSearchParams(window.location.search);
+    if (params.get("studio") === "1") {
+      setIsDevStudioOpen(true);
+    }
 
-    if (isDevEnv) {
-      if (params.get("studio") === "1") {
-        setIsDevStudioOpen(true);
-      }
+    const requestedEditionParam = params.get("edition");
+    const requestedStyleParam = params.get(
+      "evolveStyle"
+    ) as EvolutionStyleId | null;
+    const forceEvolveParam = params.get("evolve") === "1";
 
-      const requestedEditionParam = params.get("edition");
-      const requestedStyleParam = params.get(
-        "evolveStyle"
-      ) as EvolutionStyleId | null;
-      const forceEvolveParam = params.get("evolve") === "1";
-
-      if (requestedEditionParam) {
-        const customEd = getEditionByIdOrKey(
-          requestedEditionParam,
-          MILESTONE_CONFIG.anniversaryMonth
-        );
-        if (customEd) {
-          setDevOverrideEdition(customEd);
-          if (forceEvolveParam) {
-            dispatchCommand(
-              "evolve",
-              calendarTargetEdition,
-              customEd,
-              requestedStyleParam
-            );
-          } else {
-            dispatchCommand("snap", customEd, customEd);
-          }
-          return;
+    if (requestedEditionParam) {
+      const customEd = getEditionByIdOrKey(
+        requestedEditionParam,
+        MILESTONE_CONFIG.anniversaryMonth
+      );
+      if (customEd) {
+        setDevOverrideEdition(customEd);
+        if (forceEvolveParam) {
+          dispatchCommand(
+            "evolve",
+            calendarPreviousEdition,
+            customEd,
+            requestedStyleParam,
+            1.0,
+            false
+          );
+        } else {
+          dispatchCommand("snap", customEd, customEd);
         }
-      }
-
-      if (forceEvolveParam) {
-        dispatchCommand(
-          "evolve",
-          calendarPreviousEdition,
-          calendarTargetEdition,
-          requestedStyleParam
-        );
         return;
       }
     }
 
-    // Standard Behavior: Play the 6-phase evolution once upon the visitor's FIRST visit
-    // to a newly arrived monthly edition, without forcing replays on subsequent page refreshes.
-    try {
-      const previouslySeenKey = window.localStorage.getItem(
-        SEEN_EDITION_STORAGE_KEY
+    if (forceEvolveParam) {
+      dispatchCommand(
+        "evolve",
+        calendarPreviousEdition,
+        calendarTargetEdition,
+        requestedStyleParam,
+        1.0,
+        false
       );
-      if (previouslySeenKey !== calendarTargetEdition.id) {
-        const priorEd = previouslySeenKey
-          ? getEditionByIdOrKey(
-              previouslySeenKey,
-              MILESTONE_CONFIG.anniversaryMonth
-            ) ?? calendarPreviousEdition
-          : calendarPreviousEdition;
-
-        window.localStorage.setItem(
-          SEEN_EDITION_STORAGE_KEY,
-          calendarTargetEdition.id
-        );
-        dispatchCommand("evolve", priorEd, calendarTargetEdition);
-      }
-    } catch {
-      // Ignore storage access errors in private browsing modes
     }
   }, [
     isHydrated,
@@ -201,42 +237,7 @@ export function MilestoneExperience() {
     dispatchCommand,
   ]);
 
-  // 2. Live Midnight Monthly / Anniversary Evolution (while visitor stays on page across 12:00 AM on the 3rd)
-  useEffect(() => {
-    if (!isHydrated || !hasCheckedInitialVisitRef.current) return;
-    if (devOverrideEdition !== null) return;
-
-    if (
-      trackedCalendarKeyRef.current !== null &&
-      trackedCalendarKeyRef.current !== calendarTargetEdition.id
-    ) {
-      const previousKey = trackedCalendarKeyRef.current;
-      trackedCalendarKeyRef.current = calendarTargetEdition.id;
-
-      const fromEd =
-        getEditionByIdOrKey(previousKey, MILESTONE_CONFIG.anniversaryMonth) ??
-        calendarPreviousEdition;
-
-      try {
-        window.localStorage.setItem(
-          SEEN_EDITION_STORAGE_KEY,
-          calendarTargetEdition.id
-        );
-      } catch {
-        // Ignore
-      }
-
-      dispatchCommand("evolve", fromEd, calendarTargetEdition);
-    }
-  }, [
-    isHydrated,
-    calendarTargetEdition,
-    calendarPreviousEdition,
-    devOverrideEdition,
-    dispatchCommand,
-  ]);
-
-  // 3. Development-only keyboard shortcut (Shift + E) to toggle Dev Sculpture Studio locally
+  // 2. Development-only keyboard shortcut (Shift + E) to toggle Dev Sculpture Studio locally
   useEffect(() => {
     if (process.env.NODE_ENV === "production") return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -251,15 +252,14 @@ export function MilestoneExperience() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // --- Celebration Experience & Full Celebrate Again Replay Pipeline ---
+  // --- Celebration Experience, Guess Flow & Full Celebrate Again Replay Pipeline ---
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isConcludingGracefully, setIsConcludingGracefully] = useState(false);
   const [replayCount, setReplayCount] = useState(0);
-  const [playedMilestoneKey, setPlayedMilestoneKey] = useState<string | null>(
-    null
-  );
   const [lockedModalMilestone, setLockedModalMilestone] =
     useState<MilestoneIdentity | null>(null);
+  const [lockedModalGuessRecord, setLockedModalGuessRecord] =
+    useState<PersistedMilestoneGuessRecord | null>(null);
 
   const celebrateButtonRef = useRef<HTMLButtonElement>(null);
   const wordmarkRef = useRef<HTMLHeadingElement>(null);
@@ -282,13 +282,12 @@ export function MilestoneExperience() {
   }, []);
 
   /**
-   * Launches the complete Celebrate Again experience:
-   * 1. Suspends drag interactions and hides modal cleanly.
-   * 2. Rewinds the sculpture smoothly to the EXACT previous month's material edition.
-   * 3. Holds briefly in anticipation so the previous form is unmistakable.
-   * 4. Replays the full 6-phase cinematic evolution from previous -> current edition.
-   * 5. Opens the associated manually configured celebration modal upon final reveal.
-   * Zero mutation to milestone counters, dates, stored keys, or countdown timers.
+   * Launches the complete Celebrate Again experience (only after initial reveal):
+   * 1. Does NOT reopen Guess the Color or re-randomize anything.
+   * 2. Completely hides main HUD & modal cleanly.
+   * 3. Smoothly rewinds the sculpture back to the EXACT previous month's material edition.
+   * 4. Replays the full 6-phase continuous cinematic evolution -> exact current material.
+   * 5. Reopens the celebration modal with the original persisted guessing result.
    */
   const startFullCelebrationReplay = useCallback(() => {
     if (!snapshot.isCelebrateUnlocked || isReplaySequenceRunning) return;
@@ -299,19 +298,19 @@ export function MilestoneExperience() {
       gracefulCloseTimerRef.current = null;
     }
 
+    setIsGuessOverlayOpen(false);
     setIsModalOpen(false);
     setIsConcludingGracefully(false);
     setIsReplaySequenceRunning(true);
     activeReplayMilestoneRef.current = snapshot.milestone;
 
-    // Strict Replay State Integrity: always replay the exact previous -> current edition pair
     const targetEd = devOverrideEdition ?? calendarTargetEdition;
     const prevEd =
-      calendarPreviousEdition.id === targetEd.id
+      calendarPreviousEdition.presetId === targetEd.presetId
         ? INITIAL_FALLBACK_EDITION
         : calendarPreviousEdition;
 
-    dispatchCommand("replay-full", prevEd, targetEd);
+    dispatchCommand("replay-full", prevEd, targetEd, null, 1.0, true);
   }, [
     snapshot.isCelebrateUnlocked,
     snapshot.milestone,
@@ -322,40 +321,105 @@ export function MilestoneExperience() {
     dispatchCommand,
   ]);
 
-  const handleCelebrateButtonClick = useCallback(() => {
-    if (!snapshot.isCelebrateUnlocked || isReplaySequenceRunning) return;
-    cinematicAudio.unlock();
+  /**
+   * Commits the visitor's first-time guess (or discreet skip) and transitions seamlessly
+   * straight from the dismissed Guess overlay into the uninterrupted forward evolution!
+   * Never spoils the result early — the 3D evolution itself reveals the new material.
+   */
+  const commitGuessAndBeginEvolution = useCallback(
+    (selectedOptionId: string | null) => {
+      if (!snapshot.isCelebrateUnlocked) return;
 
-    const hasAlreadyPlayed = playedMilestoneKey === snapshot.milestone.key;
-    if (hasAlreadyPlayed) {
-      startFullCelebrationReplay();
+      const targetEd = devOverrideEdition ?? calendarTargetEdition;
+      const prevEd =
+        calendarPreviousEdition.presetId === targetEd.presetId
+          ? INITIAL_FALLBACK_EDITION
+          : calendarPreviousEdition;
+
+      const actualOptionId = targetEd.presetId || targetEd.id;
+      const record: PersistedMilestoneGuessRecord = {
+        milestoneKey: snapshot.milestone.key,
+        revealed: true,
+        status: selectedOptionId ? "guessed" : "skipped",
+        selectedOptionId,
+        actualOptionId,
+        isCorrect: selectedOptionId ? selectedOptionId === actualOptionId : null,
+        revealedAtEpochMs: Date.now(),
+      };
+
+      writeMilestoneGuessRecord(record);
+      setGuessStorageVersion((v) => v + 1);
+      setLockedModalGuessRecord(record);
+      setIsGuessOverlayOpen(false);
+      setIsConcludingGracefully(false);
+      setIsReplaySequenceRunning(true);
+      activeReplayMilestoneRef.current = snapshot.milestone;
+
+      // Sculpture is already in `prevEd` (surprise concealed), so flow directly into
+      // Phase 1 Awakening -> Phase 3 Impact & 3D Ripple -> Phase 5 Final Reveal -> Phase 6 Modal!
+      dispatchCommand("evolve", prevEd, targetEd, null, 1.0, true);
+    },
+    [
+      snapshot.isCelebrateUnlocked,
+      snapshot.milestone,
+      devOverrideEdition,
+      calendarTargetEdition,
+      calendarPreviousEdition,
+      dispatchCommand,
+    ]
+  );
+
+  const handleConfirmGuess = useCallback(
+    (selectedOptionId: string) => {
+      commitGuessAndBeginEvolution(selectedOptionId);
+    },
+    [commitGuessAndBeginEvolution]
+  );
+
+  const handleSkipGuess = useCallback(() => {
+    commitGuessAndBeginEvolution(null);
+  }, [commitGuessAndBeginEvolution]);
+
+  const handleDismissGuessOverlay = useCallback(() => {
+    setIsGuessOverlayOpen(false);
+    restoreFocusAfterModal(snapshot.isCelebrateUnlocked);
+  }, [restoreFocusAfterModal, snapshot.isCelebrateUnlocked]);
+
+  const handleCelebrateButtonClick = useCallback(() => {
+    if (!snapshot.isCelebrateUnlocked || isReplaySequenceRunning || isEvolutionActive) {
       return;
     }
+    cinematicAudio.unlock();
 
-    // First Celebrate click on this celebration day opens the configured celebration module directly
     if (gracefulCloseTimerRef.current) {
       clearTimeout(gracefulCloseTimerRef.current);
       gracefulCloseTimerRef.current = null;
     }
-    setLockedModalMilestone(snapshot.milestone);
-    setIsConcludingGracefully(false);
-    setPlayedMilestoneKey(snapshot.milestone.key);
-    setReplayCount((c) => c + 1);
-    setIsModalOpen(true);
+
+    // First-time Celebrate on an active milestone -> present Guess the Color before revealing!
+    if (!isCurrentMilestoneRevealed) {
+      setIsGuessOverlayOpen(true);
+      return;
+    }
+
+    // Subsequent clicks ("Celebrate Again") -> replay full rewind + evolution with original guess result!
+    startFullCelebrationReplay();
   }, [
     snapshot.isCelebrateUnlocked,
-    snapshot.milestone,
     isReplaySequenceRunning,
-    playedMilestoneKey,
+    isEvolutionActive,
+    isCurrentMilestoneRevealed,
     startFullCelebrationReplay,
   ]);
 
   const handleRevealReady = useCallback(
-    (_commandId: number, kind: SculptureSequenceCommand["kind"]) => {
-      if (kind !== "replay-full") return;
+    (
+      _commandId: number,
+      _kind: SculptureSequenceCommand["kind"],
+      openModalOnReveal: boolean
+    ) => {
+      if (!openModalOnReveal) return;
 
-      // Seamlessly fold the Celebration Modal & 13->14 Milestone Reveal directly into
-      // the final settlement sweep of the evolution sequence (no abrupt jump cut).
       if (!isCelebrateUnlockedRef.current) {
         activeReplayMilestoneRef.current = null;
         return;
@@ -365,20 +429,22 @@ export function MilestoneExperience() {
         activeReplayMilestoneRef.current ?? snapshot.milestone;
       activeReplayMilestoneRef.current = null;
 
+      const latestRecord =
+        readMilestoneGuessRecord(milestoneToShow.key) ?? lockedModalGuessRecord;
+
       setLockedModalMilestone(milestoneToShow);
+      setLockedModalGuessRecord(latestRecord);
       setIsConcludingGracefully(false);
-      setPlayedMilestoneKey(milestoneToShow.key);
       setReplayCount((c) => c + 1);
       setIsModalOpen(true);
     },
-    [snapshot.milestone]
+    [snapshot.milestone, lockedModalGuessRecord]
   );
 
   const handleSequenceComplete = useCallback(
-    (_commandId: number, kind: SculptureSequenceCommand["kind"]) => {
+    (_commandId: number, _kind: SculptureSequenceCommand["kind"]) => {
       setSequenceCommand(null);
       setIsEvolutionActive(false);
-      if (kind !== "replay-full") return;
       setIsReplaySequenceRunning(false);
     },
     []
@@ -393,6 +459,13 @@ export function MilestoneExperience() {
     setIsConcludingGracefully(false);
     restoreFocusAfterModal(snapshot.isCelebrateUnlocked);
   }, [restoreFocusAfterModal, snapshot.isCelebrateUnlocked]);
+
+  // Close Guess overlay cleanly if midnight expiration passes while open
+  useEffect(() => {
+    if (isGuessOverlayOpen && !snapshot.isCelebrateUnlocked) {
+      setIsGuessOverlayOpen(false);
+    }
+  }, [isGuessOverlayOpen, snapshot.isCelebrateUnlocked]);
 
   // Graceful conclusion if 12:00 AM on the 4th strikes while the Celebration Modal is open
   useEffect(() => {
@@ -431,32 +504,48 @@ export function MilestoneExperience() {
       playbackRate = 1.0
     ) => {
       cinematicAudio.unlock();
-      const prev = effectiveActiveEdition;
+      const prev = displayedEdition;
       setDevOverrideEdition(nextEd);
-      dispatchCommand("evolve", prev, nextEd, styleOverride, playbackRate);
+      dispatchCommand("evolve", prev, nextEd, styleOverride, playbackRate, false);
     },
-    [effectiveActiveEdition, dispatchCommand]
+    [displayedEdition, dispatchCommand]
   );
 
   const handleDevTestFullReplay = useCallback(
     (playbackRate = 1.0) => {
       if (isReplaySequenceRunning) return;
       cinematicAudio.unlock();
-      const targetEd = effectiveActiveEdition;
+      const targetEd = devOverrideEdition ?? calendarTargetEdition;
       const prevEd =
-        calendarPreviousEdition.id === targetEd.id
+        calendarPreviousEdition.presetId === targetEd.presetId
           ? INITIAL_FALLBACK_EDITION
           : calendarPreviousEdition;
       setIsReplaySequenceRunning(true);
-      dispatchCommand("replay-full", prevEd, targetEd, null, playbackRate);
+      activeReplayMilestoneRef.current = snapshot.milestone;
+      dispatchCommand("replay-full", prevEd, targetEd, null, playbackRate, true);
     },
     [
       isReplaySequenceRunning,
-      effectiveActiveEdition,
+      devOverrideEdition,
+      calendarTargetEdition,
       calendarPreviousEdition,
+      snapshot.milestone,
       dispatchCommand,
     ]
   );
+
+  const handleDevResetMilestoneGuess = useCallback(() => {
+    cinematicAudio.stopActiveSequence(0.1);
+    clearMilestoneGuessRecord(snapshot.milestone.key);
+    setGuessStorageVersion((v) => v + 1);
+    setLockedModalGuessRecord(null);
+    setIsModalOpen(false);
+    setIsGuessOverlayOpen(false);
+    setIsReplaySequenceRunning(false);
+    setIsEvolutionActive(false);
+    setDevOverrideEdition(null);
+    dispatchCommand("snap", calendarPreviousEdition, calendarPreviousEdition);
+  }, [snapshot.milestone.key, calendarPreviousEdition, dispatchCommand]);
 
   const handleDevSnapEdition = useCallback(
     (ed: SculptureEdition) => {
@@ -472,13 +561,24 @@ export function MilestoneExperience() {
     cinematicAudio.stopActiveSequence(0.1);
     setIsReplaySequenceRunning(false);
     setDevOverrideEdition(null);
-    dispatchCommand("snap", calendarTargetEdition, calendarTargetEdition);
-  }, [calendarTargetEdition, dispatchCommand]);
+    const liveEd =
+      snapshot.mode === "celebration" && !isCurrentMilestoneRevealed
+        ? calendarPreviousEdition
+        : calendarTargetEdition;
+    dispatchCommand("snap", liveEd, liveEd);
+  }, [
+    snapshot.mode,
+    isCurrentMilestoneRevealed,
+    calendarPreviousEdition,
+    calendarTargetEdition,
+    dispatchCommand,
+  ]);
 
   // Complete Cinematic HUD Isolation:
-  // Completely hides the countdown, heading, units, wordmark, and Celebrate button during ALL
-  // evolutions AND while the Celebration Modal is open (zero faint ghost text, zero focus/pointer leakage).
-  const isCinematicHudHidden = isEvolutionActive || isModalOpen;
+  // Completely hides the countdown, heading, units, wordmark, and Celebrate button during
+  // Guess the Color, ALL evolutions, AND while the Celebration Modal is open (zero ghost text!).
+  const isCinematicHudHidden =
+    isGuessOverlayOpen || isEvolutionActive || isModalOpen;
   const [isHudVisibilityRemoved, setIsHudVisibilityRemoved] = useState(false);
 
   useEffect(() => {
@@ -494,8 +594,8 @@ export function MilestoneExperience() {
   const isCelebration = snapshot.mode === "celebration";
   const modalMilestone = lockedModalMilestone ?? snapshot.milestone;
   const modalCountdown = isCelebration ? snapshot.countdown : ZERO_COUNTDOWN;
-  const hasPlayedCurrentMilestone =
-    playedMilestoneKey === snapshot.milestone.key;
+  const modalEdition = devOverrideEdition ?? calendarTargetEdition;
+  const modalGuessRecord = lockedModalGuessRecord ?? activeGuessRecord;
 
   return (
     <div
@@ -506,9 +606,9 @@ export function MilestoneExperience() {
       {/* Interactive Full-Viewport 3D Kinetic Sculpture with Rigid-Body Physics */}
       <IntertwinedRingsScene
         mode={snapshot.mode}
-        activeEdition={effectiveActiveEdition}
+        activeEdition={displayedEdition}
         sequenceCommand={sequenceCommand}
-        isCelebratingModalOpen={isModalOpen}
+        isCelebratingModalOpen={isModalOpen || isGuessOverlayOpen}
         onRevealReady={handleRevealReady}
         onSequenceComplete={handleSequenceComplete}
       />
@@ -548,7 +648,7 @@ export function MilestoneExperience() {
         </button>
       </header>
 
-      {/* Centered Floating Countdown & Translucent Celebrate CTA — 100% Hidden & Non-Interactive During Evolution/Celebration */}
+      {/* Centered Floating Countdown & Translucent Celebrate CTA — 100% Hidden During Guess/Evolution/Celebration */}
       <main
         aria-hidden={isCinematicHudHidden}
         className={`pointer-events-none relative z-10 flex-1 flex flex-col items-center justify-center px-6 pb-12 sm:pb-16 transition-opacity duration-500 ${
@@ -589,31 +689,44 @@ export function MilestoneExperience() {
               isUnlocked={snapshot.isCelebrateUnlocked}
               isSequenceBusy={isReplaySequenceRunning || isEvolutionActive}
               isHidden={isCinematicHudHidden}
-              hasPlayedThisSession={hasPlayedCurrentMilestone}
+              hasPlayedThisSession={isCurrentMilestoneRevealed}
               onActivate={handleCelebrateButtonClick}
             />
           </div>
         </div>
       </main>
 
+      {/* Luxury Guess the Color Experience (First reveal only, conceals upcoming edition) */}
+      <GuessColorOverlay
+        isOpen={isGuessOverlayOpen}
+        milestoneDateLabel={snapshot.milestone.formattedDateUpper}
+        options={guessOptions}
+        config={GUESS_COLOR_CONFIG}
+        onConfirmGuess={handleConfirmGuess}
+        onSkipGuess={handleSkipGuess}
+        onDismiss={handleDismissGuessOverlay}
+      />
+
       {/* Development-Only Preview Studio (Never rendered in production or normal view) */}
       {process.env.NODE_ENV !== "production" && isDevStudioOpen ? (
         <DevEditionStudio
-          activeEdition={effectiveActiveEdition}
+          activeEdition={displayedEdition}
           isBusy={isReplaySequenceRunning}
           onTriggerEvolution={handleDevTriggerEvolution}
           onTestFullReplay={handleDevTestFullReplay}
+          onResetMilestoneGuess={handleDevResetMilestoneGuess}
           onSnapEdition={handleDevSnapEdition}
           onResetToLiveCalendar={handleDevResetLive}
           onCloseStudio={() => setIsDevStudioOpen(false)}
         />
       ) : null}
 
-      {/* Modular Celebration Experience synchronized dynamically to the active 3D sculpture edition */}
+      {/* Modular Celebration Experience synchronized dynamically to the evolved 3D sculpture edition */}
       <CelebrationModal
         isOpen={isModalOpen}
         milestone={modalMilestone}
-        activeEdition={effectiveActiveEdition}
+        activeEdition={modalEdition}
+        guessRecord={modalGuessRecord}
         remainingCountdown={modalCountdown}
         isConcludingGracefully={isConcludingGracefully}
         replayCount={replayCount}

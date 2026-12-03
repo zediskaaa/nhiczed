@@ -29,6 +29,8 @@ export interface SculptureSequenceCommand {
   styleOverride?: EvolutionStyleId | null;
   /** Optional dev playback speed multiplier (default 1.0, e.g. 0.5 for slow-motion QA). */
   playbackRate?: number;
+  /** True when the Celebration Modal should seamlessly open upon reaching Phase 5 Final Reveal. */
+  openModalOnReveal?: boolean;
 }
 
 export interface IntertwinedRingsSceneProps {
@@ -36,10 +38,11 @@ export interface IntertwinedRingsSceneProps {
   activeEdition: SculptureEdition;
   sequenceCommand: SculptureSequenceCommand | null;
   isCelebratingModalOpen: boolean;
-  /** Fires smoothly as final settlement begins (~90% progress) so Celebration UI enters seamlessly. */
+  /** Fires smoothly after the unobstructed Final Reveal (~95% progress) so Celebration UI enters seamlessly. */
   onRevealReady?: (
     commandId: number,
-    kind: SculptureSequenceCommand["kind"]
+    kind: SculptureSequenceCommand["kind"],
+    openModalOnReveal: boolean
   ) => void;
   onSequenceComplete?: (
     commandId: number,
@@ -760,6 +763,7 @@ export function IntertwinedRingsScene({
     let appliedCommandId = -1;
     let appliedEditionId = initialEd.id;
     let activeCommandKind: SculptureSequenceCommand["kind"] | null = null;
+    let activeOpenModalOnReveal = false;
     let isTimelineActive = false;
     let timelineElapsedSec = 0;
     let rewindDurationSec = 0;
@@ -826,6 +830,8 @@ export function IntertwinedRingsScene({
       appliedCommandId = cmd.id;
       appliedEditionId = cmd.toEdition.id;
       activeCommandKind = cmd.kind;
+      activeOpenModalOnReveal =
+        cmd.openModalOnReveal ?? cmd.kind === "replay-full";
       fromEdition = cmd.fromEdition;
       toEdition = cmd.toEdition;
       forwardStyle = cmd.styleOverride ?? cmd.toEdition.evolutionStyle;
@@ -905,10 +911,12 @@ export function IntertwinedRingsScene({
     const tmpRimCol = new THREE.Color();
     const tmpFillCol = new THREE.Color();
     const tmpPtrCol = new THREE.Color();
+    const tmpGlowCol = new THREE.Color();
     const dstKeyCol = new THREE.Color();
     const dstRimCol = new THREE.Color();
     const dstFillCol = new THREE.Color();
     const dstPtrCol = new THREE.Color();
+    const dstGlowCol = new THREE.Color();
     const spineTmp = new THREE.Vector3();
     const transformedTmp = new THREE.Vector3();
 
@@ -965,10 +973,14 @@ export function IntertwinedRingsScene({
           evoFrame = styleMod.evaluateFrame(tNorm);
           visualBlend = evoFrame.shaderWaveProgress;
 
-          // Synchronized Celebration Reveal handoff at 90% settlement
+          // Synchronized Celebration Reveal handoff right after unobstructed Phase 5 Final Reveal
           if (!revealReadyFired && tNorm >= EVOLUTION_TIMING_CONSTANTS.REVEAL_READY_NORM) {
             revealReadyFired = true;
-            revealReadyCb?.(appliedCommandId, activeCommandKind ?? "evolve");
+            revealReadyCb?.(
+              appliedCommandId,
+              activeCommandKind ?? "evolve",
+              activeOpenModalOnReveal
+            );
           }
 
           if (timelineElapsedSec >= totalDurationSec) {
@@ -1275,8 +1287,17 @@ export function IntertwinedRingsScene({
       }
 
       if (isSequencePlaying) {
+        // Keep orbital particles & background aura concealed in fromEdition until Transformation Impact
+        tmpGlowCol
+          .set(fromEdition.evolutionEdgeColor)
+          .lerp(dstGlowCol.set(editionForMotion.evolutionEdgeColor), visualBlend);
+        particleMat.color.copy(tmpGlowCol);
+
+        tmpGlowCol
+          .set(fromEdition.atmosphere.centerGlowHex)
+          .lerp(dstGlowCol.set(editionForMotion.atmosphere.centerGlowHex), visualBlend);
         updateAtmosphereDom(
-          editionForMotion.atmosphere.centerGlowHex,
+          `#${tmpGlowCol.getHexString()}`,
           THREE.MathUtils.lerp(
             fromEdition.atmosphere.centerGlowAlpha,
             editionForMotion.atmosphere.centerGlowAlpha,

@@ -92,12 +92,21 @@ export interface EditionKinematicsSpec {
 export interface SculptureEdition {
   /** Unique identifier (e.g. "2026-12" or preset slug "obsidian-chrome"). */
   id: string;
+  /** Underlying curated material preset slug (preserved across milestone instances). */
+  presetId: string;
   milestoneKey?: string;
   ordinalOverride?: number;
   /** Collectible luxury edition name. */
   name: string;
+  /** Concise accessible swatch label (e.g. "Emerald Chrome", "Sapphire"). */
+  swatchLabel: string;
   /** Material family classification. */
   family: string;
+  /**
+   * Optional chronological month serial (`year * 12 + (month - 1)`) from which this edition
+   * becomes eligible in future selection cycles without changing historical editions.
+   */
+  availableFromSerial?: number;
   /** Activates the third suspended sovereign crystal/platinum inner ring (Anniversaries & Sovereign editions). */
   hasInnerSovereignRing: boolean;
   primaryMaterial: RingMaterialSpec;

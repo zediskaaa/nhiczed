@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { resolveCelebrationModule } from "@/celebrations/registry";
 import { deriveCelebrationTheme } from "@/editions/theme-bridge";
 import type { SculptureEdition } from "@/editions/types";
+import type { PersistedMilestoneGuessRecord } from "@/guess/types";
 import type {
   BrokenDownDuration,
   MilestoneIdentity,
@@ -13,6 +14,7 @@ interface CelebrationModalProps {
   isOpen: boolean;
   milestone: MilestoneIdentity;
   activeEdition: SculptureEdition;
+  guessRecord?: PersistedMilestoneGuessRecord | null;
   remainingCountdown: BrokenDownDuration;
   isConcludingGracefully: boolean;
   replayCount: number;
@@ -29,6 +31,7 @@ export function CelebrationModal({
   isOpen,
   milestone,
   activeEdition,
+  guessRecord = null,
   remainingCountdown,
   isConcludingGracefully,
   replayCount,
@@ -186,6 +189,7 @@ export function CelebrationModal({
         <ActiveCelebrationComponent
           milestone={milestone}
           activeEdition={activeEdition}
+          guessRecord={guessRecord}
           remainingCountdown={remainingCountdown}
           isConcludingGracefully={isConcludingGracefully}
           replayCount={replayCount}

@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import type { SculptureEdition } from "@/editions/types";
+import type { PersistedMilestoneGuessRecord } from "@/guess/types";
 import type {
   BrokenDownDuration,
   MilestoneIdentity,
@@ -11,6 +12,8 @@ export interface CelebrationExperienceProps {
   milestone: MilestoneIdentity;
   /** Current active evolved 3D sculpture edition — single source of truth for dynamic UI theming. */
   activeEdition: SculptureEdition;
+  /** Persisted Guess the Color outcome for the active milestone (null if not guessed or skipped). */
+  guessRecord?: PersistedMilestoneGuessRecord | null;
   /** Live remaining time in the current celebration window (HH:MM:SS). */
   remainingCountdown: BrokenDownDuration;
   /** True when 12:00 AM on the 4th strikes while the modal is open, triggering a poised curtain call. */

@@ -379,17 +379,22 @@ export function createEvolvablePBRMaterial(
         `#include <emissivemap_fragment>
         float loopAng = atan(vSculptLocalPos.y, vSculptLocalPos.x);
 
+        // Keep Phase 1 & 2 buildup illumination in pure neutral titanium light so the
+        // upcoming material color remains 100% concealed until Phase 3 Transformation Impact!
+        vec3 buildupLightCol = mix(vec3(0.82, 0.86, 0.90), uEdgeColor, smoothstep(0.0, 0.12, uWaveProgress));
+        vec3 sweepLightCol = mix(vec3(0.88, 0.91, 0.94), uImpactColor, smoothstep(0.0, 0.18, uWaveProgress));
+
         // Phase 1: Subtle subsurface energy awakening beneath the metal
         if (uAwakening > 0.001) {
           float underglow = 0.5 + 0.5 * sin(loopAng * 2.0 - uTime * 2.4);
-          totalEmissiveRadiance += uEdgeColor * (uAwakening * underglow * 0.09);
+          totalEmissiveRadiance += buildupLightCol * (uAwakening * underglow * 0.09);
         }
 
         // Phase 2: Smooth light wave accumulating along curved ribbon geometry
         if (uAccumulation > 0.001) {
           float smoothRidge = pow(max(0.0, 1.0 - abs(sin(vSculptUv.y * 6.2831853))), 2.2);
           float travelingLight = 0.5 + 0.5 * sin(loopAng * 3.0 - uTime * 5.0);
-          totalEmissiveRadiance += uEdgeColor * (uAccumulation * (0.28 + smoothRidge * 0.72) * travelingLight * 0.24);
+          totalEmissiveRadiance += buildupLightCol * (uAccumulation * (0.28 + smoothRidge * 0.72) * travelingLight * 0.24);
         }
 
         // Phase 3: Controlled transformation impact illumination surge
@@ -402,11 +407,11 @@ export function createEvolvablePBRMaterial(
           totalEmissiveRadiance += uEdgeColor * (evoCrest * 0.24);
         }
 
-        // Phase 5: Final craftsmanship grazing specular sweep
+        // Phase 5: Final craftsmanship grazing specular sweep (neutral on pre-impact sweep, edition-tinted on final reveal)
         if (uRevealSweep > -0.95 && uRevealSweep < 1.55) {
           float proj = (vSculptWorldPos.x * 0.14 + vSculptWorldPos.y * 0.14) + 0.5;
           float band = exp(-pow((proj - uRevealSweep) / 0.14, 2.0));
-          totalEmissiveRadiance += uImpactColor * (band * 0.22);
+          totalEmissiveRadiance += sweepLightCol * (band * 0.22);
         }
         `
       );

@@ -3,12 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { X } from "@phosphor-icons/react";
 import type { CelebrationExperienceProps } from "@/celebrations/types";
+import { GuessResultBadge } from "@/components/celebration/GuessResultBadge";
 import { MilestoneNumberReveal } from "@/components/celebration/MilestoneNumberReveal";
 import { deriveCelebrationTheme } from "@/editions/theme-bridge";
 
 export function MonthsaryCelebration({
   milestone,
   activeEdition,
+  guessRecord = null,
   isConcludingGracefully,
   replayCount,
   onReplay,
@@ -139,6 +141,17 @@ export function MonthsaryCelebration({
               : milestone.durationDisplayLabel}
           </p>
         </div>
+      ) : null}
+
+      {/* Refined Secondary Guess Result Acknowledgment */}
+      {!isConcludingGracefully ? (
+        <GuessResultBadge
+          guessRecord={guessRecord}
+          activeEdition={activeEdition}
+          theme={theme}
+          isVisible={stepStage >= 3}
+          revealKey={replayCount}
+        />
       ) : null}
 
       {/* Material-Synchronized Celebrate Again CTA */}

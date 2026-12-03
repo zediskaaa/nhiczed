@@ -18,6 +18,7 @@ interface DevEditionStudioProps {
     playbackRate?: number
   ) => void;
   onTestFullReplay: (playbackRate?: number) => void;
+  onResetMilestoneGuess: () => void;
   onSnapEdition: (edition: SculptureEdition) => void;
   onResetToLiveCalendar: () => void;
   onCloseStudio: () => void;
@@ -31,6 +32,7 @@ export function DevEditionStudio({
   isBusy,
   onTriggerEvolution,
   onTestFullReplay,
+  onResetMilestoneGuess,
   onSnapEdition,
   onResetToLiveCalendar,
   onCloseStudio,
@@ -88,20 +90,22 @@ export function DevEditionStudio({
             onChange={(e) => setSelectedEditionId(e.target.value)}
             className="w-full rounded-lg border border-white/15 bg-[#14181C] px-2.5 py-2 text-xs text-[#F0F2F4] outline-none"
           >
-            <optgroup label={`64 Curated Material Editions`}>
+            <optgroup label={`${CURATED_EDITION_LIST.length} Curated Material Editions`}>
               {CURATED_EDITION_LIST.map((ed) => (
                 <option key={ed.id} value={ed.id}>
                   [{ed.family}] {ed.name}
                 </option>
               ))}
             </optgroup>
-            <optgroup label="Explicit Milestones (YYYY-MM)">
-              {MILESTONE_LIST.map((ed) => (
-                <option key={ed.id} value={ed.id}>
-                  {ed.name}
-                </option>
-              ))}
-            </optgroup>
+            {MILESTONE_LIST.length > 0 ? (
+              <optgroup label="Explicit Overrides (YYYY-MM)">
+                {MILESTONE_LIST.map((ed) => (
+                  <option key={ed.id} value={ed.id}>
+                    {ed.name}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
           </select>
         </label>
 
@@ -162,6 +166,15 @@ export function DevEditionStudio({
             className="col-span-2 h-8 rounded-lg border border-white/18 bg-white/5 hover:bg-white/10 disabled:opacity-45 text-[#C6CDD2] text-[11px] transition-colors cursor-pointer"
           >
             Test Full Celebrate Again Replay
+          </button>
+
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={onResetMilestoneGuess}
+            className="col-span-2 h-8 rounded-lg border border-white/15 bg-white/[0.03] hover:bg-white/8 disabled:opacity-45 text-[#C6CDD2] text-[11px] transition-colors cursor-pointer"
+          >
+            Reset Current Milestone Guess
           </button>
 
           <button

@@ -1,3 +1,10 @@
+import {
+  DEFAULT_PROGRESSION_CONFIG,
+  OverlappingMaterialProgressionEngine,
+  computePerceptualDeltaE,
+  type ProgressionConfig,
+  type ProgressionStepDiagnostic,
+} from "@/editions/progression-engine";
 import type {
   EvolutionStyleId,
   RingInlaySpec,
@@ -5,9 +12,12 @@ import type {
   SurfaceCraftsmanship,
 } from "@/editions/types";
 
+export { computePerceptualDeltaE };
+
 interface CuratedEditionSeed {
   slug: string;
   name: string;
+  swatchLabel?: string;
   family: string;
   primaryHex: string;
   secondaryHex: string;
@@ -24,6 +34,29 @@ interface CuratedEditionSeed {
   inlay?: Partial<RingInlaySpec>;
   evolutionStyle: EvolutionStyleId;
   hasInnerSovereignRing?: boolean;
+  availableFromSerial?: number;
+}
+
+function deriveShortSwatchLabel(name: string): string {
+  const cleaned = name
+    .replace(/^Grade-5\s+/i, "")
+    .replace(/^Architectural\s+/i, "")
+    .replace(/^Precision\s+/i, "")
+    .replace(/^Hand-Folded\s+/i, "")
+    .replace(/^Bead-Blasted\s+/i, "")
+    .replace(/^Tempered\s+/i, "")
+    .replace(/^Patina\s+/i, "")
+    .replace(/^Nordic\s+/i, "")
+    .replace(/^Sovereign\s+/i, "")
+    .replace(/^Faceted\s+/i, "")
+    .replace(/\s*&\s*Sovereign.*$/i, "")
+    .replace(/\s*&\s*Diamond.*$/i, "")
+    .replace(/\s*&\s*Platinum.*$/i, "")
+    .replace(/\s+PVD$/i, "")
+    .replace(/\s+Alloy$/i, "")
+    .trim();
+  const words = cleaned.split(/\s+/);
+  return words.slice(0, 2).join(" ");
 }
 
 const CRAFTSMANSHIP_BUMP: Record<SurfaceCraftsmanship, number> = {
@@ -49,8 +82,11 @@ function buildEditionFromSeed(seed: CuratedEditionSeed): SculptureEdition {
 
   return {
     id: seed.slug,
+    presetId: seed.slug,
     name: seed.name,
+    swatchLabel: seed.swatchLabel ?? deriveShortSwatchLabel(seed.name),
     family: seed.family,
+    availableFromSerial: seed.availableFromSerial,
     hasInnerSovereignRing: isSovereign,
     primaryMaterial: {
       color: seed.primaryHex,
@@ -1238,10 +1274,245 @@ const CURATED_EDITION_SEEDS: CuratedEditionSeed[] = [
     evolutionStyle: "iridescent-phase-transformation",
   },
 
-  // 61-64: Sovereign Crystal, Diamond & Anniversary Exclusive Archetypes
+  // 61-72: Additional Curated Luxury Variations (Silver, Graphite, Jade, Sapphire, Ruby, Amethyst, Rose Gold, Champagne, Copper, Pearl, Crystal, Multitone)
+  {
+    slug: "sterling-mirror-silver",
+    name: "Mirror Sterling Silver",
+    swatchLabel: "Sterling Silver",
+    family: "Silver",
+    primaryHex: "#D8DFE4",
+    secondaryHex: "#9DA7B0",
+    sheenHex: "#FFFFFF",
+    edgeHex: "#EEF4F8",
+    glowHex: "#313940",
+    metalness: 0.97,
+    roughness: 0.08,
+    clearcoat: 0.62,
+    iridescence: 0.08,
+    iridescenceIOR: 1.38,
+    envIntensity: 1.72,
+    craftsmanship: "mirror-liquid",
+    evolutionStyle: "liquid-metal-reconstruction",
+  },
+  {
+    slug: "velvet-graphite",
+    name: "Velvet Graphite Carbon",
+    swatchLabel: "Velvet Graphite",
+    family: "Obsidian",
+    primaryHex: "#3D4247",
+    secondaryHex: "#1E2226",
+    sheenHex: "#B8C2CC",
+    edgeHex: "#9EAAB5",
+    glowHex: "#1B1F24",
+    metalness: 0.91,
+    roughness: 0.3,
+    clearcoat: 0.18,
+    iridescence: 0.06,
+    iridescenceIOR: 1.36,
+    envIntensity: 1.36,
+    craftsmanship: "carbon-weave",
+    evolutionStyle: "obsidian-fracture",
+  },
+  {
+    slug: "imperial-jade-chrome",
+    name: "Imperial Jade Chrome",
+    swatchLabel: "Imperial Jade",
+    family: "Emerald",
+    primaryHex: "#4E826E",
+    secondaryHex: "#2A4D3F",
+    sheenHex: "#C7F0DF",
+    edgeHex: "#9FE0C7",
+    glowHex: "#172E25",
+    metalness: 0.94,
+    roughness: 0.14,
+    clearcoat: 0.66,
+    iridescence: 0.24,
+    iridescenceIOR: 1.54,
+    envIntensity: 1.56,
+    craftsmanship: "crystalline-facet",
+    inlay: { enabled: true, color: "#D6F5E8", width: 0.09, roughness: 0.06 },
+    evolutionStyle: "crystal-formation",
+  },
+  {
+    slug: "royal-sapphire-mirror",
+    name: "Royal Sapphire Mirror",
+    swatchLabel: "Royal Sapphire",
+    family: "Sapphire",
+    primaryHex: "#3E6294",
+    secondaryHex: "#1F3659",
+    sheenHex: "#C7E0FF",
+    edgeHex: "#9CC5FA",
+    glowHex: "#14243B",
+    metalness: 0.95,
+    roughness: 0.11,
+    clearcoat: 0.72,
+    iridescence: 0.28,
+    iridescenceIOR: 1.58,
+    envIntensity: 1.64,
+    craftsmanship: "mirror-liquid",
+    inlay: { enabled: true, color: "#D1E6FF", width: 0.09, roughness: 0.05 },
+    evolutionStyle: "energy-infusion",
+  },
+  {
+    slug: "velvet-ruby-titanium",
+    name: "Velvet Ruby Titanium",
+    swatchLabel: "Velvet Ruby",
+    family: "Crimson",
+    primaryHex: "#8C3B4B",
+    secondaryHex: "#4F1D27",
+    sheenHex: "#F5C6CF",
+    edgeHex: "#E8A2B0",
+    glowHex: "#30141A",
+    metalness: 0.93,
+    roughness: 0.18,
+    clearcoat: 0.56,
+    iridescence: 0.2,
+    iridescenceIOR: 1.52,
+    envIntensity: 1.52,
+    craftsmanship: "brushed-anisotropic",
+    inlay: { enabled: true, color: "#F7CFD7", width: 0.09, roughness: 0.06 },
+    evolutionStyle: "thermal-oxidation",
+  },
+  {
+    slug: "obsidian-amethyst",
+    name: "Obsidian Amethyst Chrome",
+    swatchLabel: "Obsidian Amethyst",
+    family: "Amethyst",
+    primaryHex: "#6D5587",
+    secondaryHex: "#3B2C4D",
+    sheenHex: "#E1D1F5",
+    edgeHex: "#C7B0E6",
+    glowHex: "#241B30",
+    metalness: 0.94,
+    roughness: 0.14,
+    clearcoat: 0.64,
+    iridescence: 0.3,
+    iridescenceIOR: 1.6,
+    envIntensity: 1.58,
+    craftsmanship: "crystalline-facet",
+    evolutionStyle: "crystal-formation",
+  },
+  {
+    slug: "satin-rose-gold",
+    name: "Satin 18K Rose Gold",
+    swatchLabel: "Rose Gold",
+    family: "Rose",
+    primaryHex: "#C9968B",
+    secondaryHex: "#855950",
+    sheenHex: "#FDEAE5",
+    edgeHex: "#F5D0C6",
+    glowHex: "#382420",
+    metalness: 0.95,
+    roughness: 0.18,
+    clearcoat: 0.44,
+    iridescence: 0.12,
+    iridescenceIOR: 1.42,
+    envIntensity: 1.56,
+    craftsmanship: "brushed-anisotropic",
+    inlay: { enabled: true, color: "#FCE8E3", width: 0.09, roughness: 0.06 },
+    evolutionStyle: "metallic-forging",
+  },
+  {
+    slug: "liquid-champagne-alloy",
+    name: "Liquid Champagne Alloy",
+    swatchLabel: "Champagne",
+    family: "Gold",
+    primaryHex: "#C9B790",
+    secondaryHex: "#857658",
+    sheenHex: "#FFF7E3",
+    edgeHex: "#F2E2BC",
+    glowHex: "#362F22",
+    metalness: 0.95,
+    roughness: 0.12,
+    clearcoat: 0.56,
+    iridescence: 0.14,
+    iridescenceIOR: 1.44,
+    envIntensity: 1.64,
+    craftsmanship: "mirror-liquid",
+    evolutionStyle: "metallic-fluid-solidification",
+  },
+  {
+    slug: "cognac-copper-silk",
+    name: "Cognac Copper Silk",
+    swatchLabel: "Cognac Copper",
+    family: "Copper",
+    primaryHex: "#AD6F52",
+    secondaryHex: "#693E2B",
+    sheenHex: "#F7D9C8",
+    edgeHex: "#E8BC9F",
+    glowHex: "#331F16",
+    metalness: 0.94,
+    roughness: 0.2,
+    clearcoat: 0.36,
+    iridescence: 0.14,
+    iridescenceIOR: 1.44,
+    envIntensity: 1.5,
+    craftsmanship: "engraved-fluting",
+    evolutionStyle: "metallic-forging",
+  },
+  {
+    slug: "moonstone-pearl",
+    name: "Moonstone Satin Pearl",
+    swatchLabel: "Moonstone Pearl",
+    family: "Pearl",
+    primaryHex: "#D4DCE3",
+    secondaryHex: "#95A2AD",
+    sheenHex: "#F7FBFF",
+    edgeHex: "#E3EEFA",
+    glowHex: "#2B323B",
+    metalness: 0.84,
+    roughness: 0.16,
+    clearcoat: 0.74,
+    iridescence: 0.48,
+    iridescenceIOR: 1.66,
+    envIntensity: 1.62,
+    craftsmanship: "mirror-liquid",
+    evolutionStyle: "light-driven-reconstruction",
+  },
+  {
+    slug: "crystal-quartz-silver",
+    name: "Clear Quartz & Platinum",
+    swatchLabel: "Crystal Quartz",
+    family: "Quartz",
+    primaryHex: "#C7D2D9",
+    secondaryHex: "#85939C",
+    sheenHex: "#F2F8FC",
+    edgeHex: "#DCEAF2",
+    glowHex: "#293238",
+    metalness: 0.88,
+    roughness: 0.11,
+    clearcoat: 0.82,
+    iridescence: 0.34,
+    iridescenceIOR: 1.72,
+    envIntensity: 1.68,
+    craftsmanship: "crystalline-facet",
+    evolutionStyle: "crystal-formation",
+  },
+  {
+    slug: "dichroic-violet-gold",
+    name: "Dichroic Violet-Gold PVD",
+    swatchLabel: "Aurora Gold",
+    family: "Iridescent",
+    primaryHex: "#8D7FA6",
+    secondaryHex: "#594D6B",
+    sheenHex: "#F5EBDC",
+    edgeHex: "#DFCEEC",
+    glowHex: "#292236",
+    metalness: 0.94,
+    roughness: 0.13,
+    clearcoat: 0.68,
+    iridescence: 0.86,
+    iridescenceIOR: 1.74,
+    envIntensity: 1.64,
+    craftsmanship: "machined-grooves",
+    evolutionStyle: "iridescent-phase-transformation",
+  },
+
+  // 73-80: Sovereign Crystal, Diamond & Anniversary Exclusive Archetypes (8 Curated)
   {
     slug: "diamond-crystal",
     name: "Sovereign Platinum & Diamond Crystal",
+    swatchLabel: "Diamond Crystal",
     family: "Diamond",
     primaryHex: "#E3E8EC",
     secondaryHex: "#9AA5AE",
@@ -1262,6 +1533,7 @@ const CURATED_EDITION_SEEDS: CuratedEditionSeed[] = [
   {
     slug: "black-diamond",
     name: "Faceted Black Diamond & Platinum",
+    swatchLabel: "Black Diamond",
     family: "Diamond",
     primaryHex: "#3B4047",
     secondaryHex: "#1C2024",
@@ -1282,6 +1554,7 @@ const CURATED_EDITION_SEEDS: CuratedEditionSeed[] = [
   {
     slug: "champagne-diamond-crystal",
     name: "Champagne Diamond & Sovereign Platinum",
+    swatchLabel: "Champagne Diamond",
     family: "Diamond",
     primaryHex: "#DDD2BC",
     secondaryHex: "#998F7C",
@@ -1302,6 +1575,7 @@ const CURATED_EDITION_SEEDS: CuratedEditionSeed[] = [
   {
     slug: "rose-diamond-sovereign",
     name: "Rose Quartz & Sovereign Crystal",
+    swatchLabel: "Rose Crystal",
     family: "Diamond",
     primaryHex: "#DEC7C1",
     secondaryHex: "#99837D",
@@ -1319,6 +1593,132 @@ const CURATED_EDITION_SEEDS: CuratedEditionSeed[] = [
     evolutionStyle: "diamond-crystallization",
     hasInnerSovereignRing: true,
   },
+  {
+    slug: "sapphire-diamond-sovereign",
+    name: "Starlight Sapphire & Diamond Crystal",
+    swatchLabel: "Starlight Sapphire",
+    family: "Diamond",
+    primaryHex: "#55749E",
+    secondaryHex: "#2C4261",
+    sheenHex: "#E3F0FF",
+    edgeHex: "#C2DDFC",
+    glowHex: "#19293D",
+    metalness: 0.92,
+    roughness: 0.09,
+    clearcoat: 0.94,
+    iridescence: 0.42,
+    iridescenceIOR: 1.95,
+    envIntensity: 1.84,
+    craftsmanship: "crystalline-facet",
+    inlay: { enabled: true, color: "#E6F2FF", width: 0.1, roughness: 0.04 },
+    evolutionStyle: "diamond-crystallization",
+    hasInnerSovereignRing: true,
+  },
+  {
+    slug: "emerald-diamond-sovereign",
+    name: "Imperial Emerald & Diamond Crystal",
+    swatchLabel: "Sovereign Emerald",
+    family: "Diamond",
+    primaryHex: "#4D806B",
+    secondaryHex: "#27473A",
+    sheenHex: "#E0FAF0",
+    edgeHex: "#B8EBDA",
+    glowHex: "#172E25",
+    metalness: 0.92,
+    roughness: 0.09,
+    clearcoat: 0.94,
+    iridescence: 0.4,
+    iridescenceIOR: 1.94,
+    envIntensity: 1.82,
+    craftsmanship: "crystalline-facet",
+    inlay: { enabled: true, color: "#E2FAF1", width: 0.1, roughness: 0.04 },
+    evolutionStyle: "diamond-crystallization",
+    hasInnerSovereignRing: true,
+  },
+  {
+    slug: "amethyst-diamond-sovereign",
+    name: "Twilight Amethyst & Sovereign Crystal",
+    swatchLabel: "Sovereign Amethyst",
+    family: "Diamond",
+    primaryHex: "#826C9E",
+    secondaryHex: "#4A3A5E",
+    sheenHex: "#F2EBFA",
+    edgeHex: "#DCCEF0",
+    glowHex: "#261E33",
+    metalness: 0.91,
+    roughness: 0.09,
+    clearcoat: 0.92,
+    iridescence: 0.46,
+    iridescenceIOR: 1.96,
+    envIntensity: 1.82,
+    craftsmanship: "crystalline-facet",
+    inlay: { enabled: true, color: "#F2ECFA", width: 0.1, roughness: 0.04 },
+    evolutionStyle: "diamond-crystallization",
+    hasInnerSovereignRing: true,
+  },
+  {
+    slug: "moonlight-pearl-sovereign",
+    name: "Moonlight Pearl & Sovereign Platinum",
+    swatchLabel: "Moonlight Pearl",
+    family: "Diamond",
+    primaryHex: "#CED8E0",
+    secondaryHex: "#8B98A3",
+    sheenHex: "#FFFFFF",
+    edgeHex: "#EBF4FA",
+    glowHex: "#2C353D",
+    metalness: 0.89,
+    roughness: 0.1,
+    clearcoat: 0.92,
+    iridescence: 0.56,
+    iridescenceIOR: 1.88,
+    envIntensity: 1.84,
+    craftsmanship: "crystalline-facet",
+    inlay: { enabled: true, color: "#F7FBFF", width: 0.1, roughness: 0.04 },
+    evolutionStyle: "diamond-crystallization",
+    hasInnerSovereignRing: true,
+  },
+  {
+    slug: "crimson-ruby-sovereign",
+    name: "Imperial Ruby & Sovereign Crystal",
+    swatchLabel: "Sovereign Ruby",
+    family: "Diamond",
+    primaryHex: "#914152",
+    secondaryHex: "#54202C",
+    sheenHex: "#FCE3E8",
+    edgeHex: "#F2BCC7",
+    glowHex: "#33141B",
+    metalness: 0.92,
+    roughness: 0.09,
+    clearcoat: 0.94,
+    iridescence: 0.42,
+    iridescenceIOR: 1.94,
+    envIntensity: 1.82,
+    craftsmanship: "crystalline-facet",
+    inlay: { enabled: true, color: "#FCE6EB", width: 0.1, roughness: 0.04 },
+    evolutionStyle: "diamond-crystallization",
+    hasInnerSovereignRing: true,
+  },
+  {
+    slug: "obsidian-gold-sovereign",
+    name: "Sovereign Smoked Gold & Diamond",
+    swatchLabel: "Sovereign Gold",
+    family: "Diamond",
+    primaryHex: "#B59C6B",
+    secondaryHex: "#6E5B37",
+    sheenHex: "#FFF6DE",
+    edgeHex: "#F5DFB0",
+    glowHex: "#302819",
+    metalness: 0.93,
+    roughness: 0.09,
+    clearcoat: 0.92,
+    iridescence: 0.38,
+    iridescenceIOR: 1.9,
+    envIntensity: 1.84,
+    craftsmanship: "crystalline-facet",
+    inlay: { enabled: true, color: "#FFF4D9", width: 0.1, roughness: 0.04 },
+    evolutionStyle: "diamond-crystallization",
+    hasInnerSovereignRing: true,
+  },
 ];
 
 export const CURATED_EDITION_LIST: SculptureEdition[] =
@@ -1327,399 +1727,83 @@ export const CURATED_EDITION_LIST: SculptureEdition[] =
 export const MATERIAL_EDITION_PRESETS: Record<string, SculptureEdition> =
   Object.fromEntries(CURATED_EDITION_LIST.map((ed) => [ed.id, ed]));
 
-const MONTHLY_CURATED_POOL = CURATED_EDITION_LIST.filter(
+export const MONTHLY_CURATED_POOL = CURATED_EDITION_LIST.filter(
   (ed) => !ed.hasInnerSovereignRing
 );
-const ANNIVERSARY_CURATED_POOL = CURATED_EDITION_LIST.filter(
+export const ANNIVERSARY_CURATED_POOL = CURATED_EDITION_LIST.filter(
   (ed) => ed.hasInnerSovereignRing
 );
 
 /**
- * Explicit Milestone Edition Overrides (`YYYY-MM`)
- * ----------------------------------------------------------------------------
- * Manually pin or customize any monthsary or annual anniversary here.
+ * Optional Manual Milestone Edition Overrides (`YYYY-MM`).
+ * Empty by default so every monthly & annual milestone uses the non-predictable
+ * overlapping randomized progression engine. Add any `YYYY-MM` entry here to
+ * manually pin a specific date without changing the progression engine.
  */
-export const EXPLICIT_MILESTONE_EDITIONS: Record<string, SculptureEdition> = {
-  "2026-10": {
-    ...MATERIAL_EDITION_PRESETS["diamond-crystal"],
-    id: "2026-10",
-    milestoneKey: "2026-10",
-    name: "October 2026 · Sovereign Platinum & Diamond Crystal",
-  },
-  "2026-11": {
-    ...MATERIAL_EDITION_PRESETS["obsidian-chrome"],
-    id: "2026-11",
-    milestoneKey: "2026-11",
-    name: "November 2026 · Obsidian Mirror Chrome",
-  },
-  "2026-12": {
-    ...MATERIAL_EDITION_PRESETS["brushed-titanium"],
-    id: "2026-12",
-    milestoneKey: "2026-12",
-    name: "December 2026 · Grade-5 Brushed Titanium",
-  },
-  "2027-01": {
-    ...MATERIAL_EDITION_PRESETS["emerald-chrome"],
-    id: "2027-01",
-    milestoneKey: "2027-01",
-    name: "January 2027 · Emerald Mirror Chrome",
-  },
-  "2027-02": {
-    ...MATERIAL_EDITION_PRESETS["burgundy-chrome"],
-    id: "2027-02",
-    milestoneKey: "2027-02",
-    name: "February 2027 · Burgundy Mirror Chrome",
-  },
-  "2027-03": {
-    ...MATERIAL_EDITION_PRESETS["midnight-sapphire"],
-    id: "2027-03",
-    milestoneKey: "2027-03",
-    name: "March 2027 · Midnight Sapphire PVD",
-  },
-  "2027-04": {
-    ...MATERIAL_EDITION_PRESETS["champagne-gold"],
-    id: "2027-04",
-    milestoneKey: "2027-04",
-    name: "April 2027 · Pale Champagne Gold",
-  },
-  "2027-05": {
-    ...MATERIAL_EDITION_PRESETS["rose-platinum"],
-    id: "2027-05",
-    milestoneKey: "2027-05",
-    name: "May 2027 · Brushed Rose Platinum",
-  },
-  "2027-06": {
-    ...MATERIAL_EDITION_PRESETS["iridescent-chrome"],
-    id: "2027-06",
-    milestoneKey: "2027-06",
-    name: "June 2027 · Dichroic Iridescent Chrome",
-  },
-  "2027-07": {
-    ...MATERIAL_EDITION_PRESETS["smoked-bronze"],
-    id: "2027-07",
-    milestoneKey: "2027-07",
-    name: "July 2027 · Architectural Smoked Bronze",
-  },
-  "2027-08": {
-    ...MATERIAL_EDITION_PRESETS["amethyst-platinum"],
-    id: "2027-08",
-    milestoneKey: "2027-08",
-    name: "August 2027 · Smoked Amethyst Platinum",
-  },
-  "2027-09": {
-    ...MATERIAL_EDITION_PRESETS["damascus-metal"],
-    id: "2027-09",
-    milestoneKey: "2027-09",
-    name: "September 2027 · Hand-Folded Damascus Steel",
-  },
-  "2027-10": {
-    ...MATERIAL_EDITION_PRESETS["black-diamond"],
-    id: "2027-10",
-    milestoneKey: "2027-10",
-    name: "October 2027 · Faceted Black Diamond Anniversary",
-  },
-};
+export const EXPLICIT_MILESTONE_EDITIONS: Record<string, SculptureEdition> = {};
 
-// --- Perceptual CIELAB Color Distance & Deterministic Procedural Synthesis ---
+// Singleton deterministic progression engine cache keyed by anniversaryMonth
+const progressionEnginesByAnniversaryMonth = new Map<
+  number,
+  OverlappingMaterialProgressionEngine
+>();
 
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace("#", "");
-  const n = Number.parseInt(clean, 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
-function rgbToLab(r8: number, g8: number, b8: number): [number, number, number] {
-  const toLinear = (c: number) => {
-    const v = c / 255;
-    return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-  };
-  const r = toLinear(r8);
-  const g = toLinear(g8);
-  const b = toLinear(b8);
-
-  const x = (r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047;
-  const y = (r * 0.2126 + g * 0.7152 + b * 0.0722) / 1.0;
-  const z = (r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883;
-
-  const f = (t: number) =>
-    t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
-  const fx = f(x);
-  const fy = f(y);
-  const fz = f(z);
-
-  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
-}
-
-/**
- * Computes perceptual color difference (CIE76 ΔE in Lab space) between two hex colors.
- * Values >= 16 are reliably distinct to human vision across metallic displays.
- */
-export function computePerceptualDeltaE(hexA: string, hexB: string): number {
-  const [r1, g1, b1] = hexToRgb(hexA);
-  const [r2, g2, b2] = hexToRgb(hexB);
-  const [L1, a1, b1Lab] = rgbToLab(r1, g1, b1);
-  const [L2, a2, b2Lab] = rgbToLab(r2, g2, b2);
-  return Math.hypot(L1 - L2, a1 - a2, b1Lab - b2Lab);
-}
-
-function hslToHex(h: number, s: number, l: number): string {
-  const c = (1 - Math.abs(2 * l - 1)) * s;
-  const hp = (((h % 360) + 360) % 360) / 60;
-  const x = c * (1 - Math.abs((hp % 2) - 1));
-  let r1 = 0;
-  let g1 = 0;
-  let b1 = 0;
-  if (hp >= 0 && hp < 1) [r1, g1, b1] = [c, x, 0];
-  else if (hp < 2) [r1, g1, b1] = [x, c, 0];
-  else if (hp < 3) [r1, g1, b1] = [0, c, x];
-  else if (hp < 4) [r1, g1, b1] = [0, x, c];
-  else if (hp < 5) [r1, g1, b1] = [x, 0, c];
-  else [r1, g1, b1] = [c, 0, x];
-  const m = l - c / 2;
-  const toHex = (v: number) =>
-    Math.round(Math.min(255, Math.max(0, (v + m) * 255)))
-      .toString(16)
-      .padStart(2, "0");
-  return `#${toHex(r1)}${toHex(g1)}${toHex(b1)}`.toUpperCase();
-}
-
-function splitmix32(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x9e3779b9) >>> 0;
-    let z = state;
-    z = Math.imul(z ^ (z >>> 16), 0x85ebca6b) >>> 0;
-    z = Math.imul(z ^ (z >>> 13), 0xc2b2ae35) >>> 0;
-    return ((z ^ (z >>> 16)) >>> 0) / 4294967296;
-  };
-}
-
-const ALL_CRAFTSMANSHIPS: SurfaceCraftsmanship[] = [
-  "brushed-anisotropic",
-  "machined-grooves",
-  "damascus-folded",
-  "engraved-fluting",
-  "crystalline-facet",
-  "carbon-weave",
-  "hammered-meteorite",
-  "mirror-liquid",
-];
-
-const MONTHLY_EVOLUTION_STYLES: EvolutionStyleId[] = [
-  "liquid-metal-reconstruction",
-  "crystal-formation",
-  "obsidian-fracture",
-  "metallic-forging",
-  "molecular-reassembly",
-  "thermal-oxidation",
-  "energy-infusion",
-  "surface-material-shedding",
-  "magnetic-fragment-reconstruction",
-  "precision-mechanical-assembly",
-  "iridescent-phase-transformation",
-  "metallic-fluid-solidification",
-  "light-driven-reconstruction",
-  "controlled-geometric-morphing",
-];
-
-const PROCEDURAL_BASE_EPOCH_SERIAL = 2026 * 12 + 9; // October 2026 origin reference
-
-function synthesizeEditionRaw(
-  year: number,
-  month: number,
-  anniversaryMonth: number,
-  attemptOffset = 0
-): SculptureEdition {
-  const paddedMonth = month < 10 ? `0${month}` : `${month}`;
-  const key = `${year}-${paddedMonth}`;
-  const serial = year * 12 + (month - 1);
-  const rand = splitmix32((year * 73856093) ^ (month * 19349663) ^ (attemptOffset * 83492791));
-
-  // Annual October 3 Sovereign Anniversary Edition — unique every year
-  if (month === anniversaryMonth) {
-    const yearIdx = Math.abs(year - 2026);
-    if (yearIdx < ANNIVERSARY_CURATED_POOL.length && attemptOffset === 0) {
-      const base = ANNIVERSARY_CURATED_POOL[yearIdx];
-      return {
-        ...base,
-        id: key,
-        milestoneKey: key,
-        name: `October ${year} · ${base.name}`,
-      };
-    }
-
-    const hue = Math.round(((year * 137.507764 + attemptOffset * 53) % 360 + 360) % 360);
-    const sat = 0.05 + rand() * 0.14;
-    const isDarkDiamond = year % 2 === 1;
-    const primaryHex = hslToHex(hue, sat, isDarkDiamond ? 0.28 + rand() * 0.1 : 0.8 + rand() * 0.1);
-    const secondaryHex = hslToHex(
-      (hue + 28) % 360,
-      sat * 0.85,
-      isDarkDiamond ? 0.16 : 0.56
+export function getProgressionEngine(
+  anniversaryMonth = DEFAULT_PROGRESSION_CONFIG.anniversaryMonth
+): OverlappingMaterialProgressionEngine {
+  let engine = progressionEnginesByAnniversaryMonth.get(anniversaryMonth);
+  if (!engine) {
+    engine = new OverlappingMaterialProgressionEngine(
+      CURATED_EDITION_LIST,
+      EXPLICIT_MILESTONE_EDITIONS,
+      { anniversaryMonth }
     );
-    const sheenHex = hslToHex(hue, Math.min(0.18, sat * 1.1), 0.96);
-
-    return buildEditionFromSeed({
-      slug: key,
-      name: `October ${year} · Sovereign Crystal Edition`,
-      family: "Anniversary Crystal",
-      primaryHex,
-      secondaryHex,
-      sheenHex,
-      edgeHex: sheenHex,
-      glowHex: hslToHex(hue, Math.min(0.24, sat * 1.4), 0.19),
-      metalness: 0.9 + rand() * 0.06,
-      roughness: 0.08 + rand() * 0.06,
-      clearcoat: 0.9,
-      iridescence: 0.34 + rand() * 0.3,
-      iridescenceIOR: 1.85 + rand() * 0.25,
-      envIntensity: 1.82,
-      craftsmanship: "crystalline-facet",
-      inlay: { enabled: true, color: sheenHex, width: 0.1, roughness: 0.04 },
-      evolutionStyle: "diamond-crystallization",
-      hasInnerSovereignRing: true,
-    });
+    progressionEnginesByAnniversaryMonth.set(anniversaryMonth, engine);
   }
-
-  // First 60 non-anniversary months draw from the 60 curated monthly editions using a
-  // prime-stride coprime permutation (stride 17 mod 60) so consecutive months always span
-  // contrasting luxury families without wrapping around a 12-month cycle!
-  const monthsSinceOrigin = serial - PROCEDURAL_BASE_EPOCH_SERIAL;
-  if (
-    attemptOffset === 0 &&
-    monthsSinceOrigin >= 0 &&
-    monthsSinceOrigin < MONTHLY_CURATED_POOL.length
-  ) {
-    const permutedIdx = (monthsSinceOrigin * 17 + 5) % MONTHLY_CURATED_POOL.length;
-    const chosen = MONTHLY_CURATED_POOL[permutedIdx];
-    return {
-      ...chosen,
-      id: key,
-      milestoneKey: key,
-      name: `${key} · ${chosen.name}`,
-    };
-  }
-
-  // Indefinite deterministic procedural generation beyond the 60 curated monthly editions
-  const goldenHue = (((serial * 137.50776405 + attemptOffset * 67.3) % 360) + 360) % 360;
-  // Restrained luxury metallic saturation (never garish neon, never muddy brown-grey)
-  const isMonochromeClass = rand() < 0.22;
-  const sat = isMonochromeClass ? 0.03 + rand() * 0.04 : 0.12 + rand() * 0.17;
-  // Alternate luminance bands to ensure strong visual contrast
-  const lightnessBand = (serial + attemptOffset) % 3;
-  const primaryL =
-    lightnessBand === 0
-      ? 0.25 + rand() * 0.14 // Dark obsidian/anthracite luxury metal
-      : lightnessBand === 1
-        ? 0.46 + rand() * 0.14 // Mid brushed PVD alloy
-        : 0.68 + rand() * 0.14; // Luminous silver/platinum/champagne metal
-
-  const secondaryL = Math.max(0.14, primaryL - 0.21);
-  const primaryHex = hslToHex(goldenHue, sat, primaryL);
-  const secondaryHex = hslToHex((goldenHue + 18) % 360, sat * 0.9, secondaryL);
-  const sheenHex = hslToHex(goldenHue, Math.min(0.24, sat * 1.1), 0.91);
-  const edgeHex = hslToHex(goldenHue, Math.min(0.32, sat * 1.35), 0.84);
-  const glowHex = hslToHex(goldenHue, Math.min(0.28, sat * 1.3), 0.17);
-
-  const craftsmanship =
-    ALL_CRAFTSMANSHIPS[(serial * 5 + year + attemptOffset) % ALL_CRAFTSMANSHIPS.length];
-  const evolutionStyle =
-    MONTHLY_EVOLUTION_STYLES[
-      (serial * 7 + year * 3 + attemptOffset) % MONTHLY_EVOLUTION_STYLES.length
-    ];
-
-  const enableInlay = rand() < 0.35;
-
-  return buildEditionFromSeed({
-    slug: key,
-    name: `Edition ${key} · Bespoke Alloy`,
-    family: "Procedural Bespoke",
-    primaryHex,
-    secondaryHex,
-    sheenHex,
-    edgeHex,
-    glowHex,
-    metalness: Number((0.88 + rand() * 0.1).toFixed(2)),
-    roughness: Number((0.09 + rand() * 0.21).toFixed(2)),
-    clearcoat: Number((0.18 + rand() * 0.56).toFixed(2)),
-    iridescence: Number((rand() < 0.25 ? 0.3 + rand() * 0.45 : 0.04 + rand() * 0.16).toFixed(2)),
-    iridescenceIOR: Number((1.34 + rand() * 0.34).toFixed(2)),
-    envIntensity: Number((1.34 + rand() * 0.34).toFixed(2)),
-    craftsmanship,
-    inlay: enableInlay
-      ? { enabled: true, color: sheenHex, width: 0.09, roughness: 0.07 }
-      : undefined,
-    evolutionStyle,
-  });
+  return engine;
 }
 
-// Memoized cache for O(1) deterministic lookups across frames & devices
-const resolvedEditionCache = new Map<string, SculptureEdition>();
+/**
+ * Creates a fresh isolated progression engine instance for custom configurations,
+ * historical immutability checks, or multi-decade simulation audits.
+ */
+export function createCustomProgressionEngine(
+  catalog: SculptureEdition[] = CURATED_EDITION_LIST,
+  configOverrides: Partial<ProgressionConfig> = {},
+  explicitOverrides: Record<string, SculptureEdition> = EXPLICIT_MILESTONE_EDITIONS
+): OverlappingMaterialProgressionEngine {
+  return new OverlappingMaterialProgressionEngine(
+    catalog,
+    explicitOverrides,
+    configOverrides
+  );
+}
 
 /**
- * Resolves the authoritative SculptureEdition for `(year, month)` deterministically.
- * Enforces perceptual ΔE distinctness against both the previous month and the same month
- * of the previous year so editions never appear repetitive across years.
+ * Resolves the authoritative SculptureEdition for `(year, month)` via the
+ * deterministic overlapping randomized progression engine.
+ * Identical across page refreshes, devices, and browser sessions while remaining
+ * genuinely non-predictable and infinitely recycling before exhaustion.
  */
 export function resolveEditionForYearMonth(
   year: number,
   month: number,
-  anniversaryMonth = 10
+  anniversaryMonth = DEFAULT_PROGRESSION_CONFIG.anniversaryMonth
 ): SculptureEdition {
-  const paddedMonth = month < 10 ? `0${month}` : `${month}`;
-  const key = `${year}-${paddedMonth}`;
+  return getProgressionEngine(anniversaryMonth).resolveEdition(year, month);
+}
 
-  const cached = resolvedEditionCache.get(key);
-  if (cached) return cached;
-
-  if (EXPLICIT_MILESTONE_EDITIONS[key]) {
-    resolvedEditionCache.set(key, EXPLICIT_MILESTONE_EDITIONS[key]);
-    return EXPLICIT_MILESTONE_EDITIONS[key];
-  }
-
-  // Reference colors from immediately preceding month and previous year's same month
-  const prevMonthYear = month === 1 ? year - 1 : year;
-  const prevMonthNum = month === 1 ? 12 : month - 1;
-  const prevMonthKey = `${prevMonthYear}-${prevMonthNum < 10 ? `0${prevMonthNum}` : prevMonthNum}`;
-  const prevYearKey = `${year - 1}-${paddedMonth}`;
-
-  const prevMonthEd =
-    EXPLICIT_MILESTONE_EDITIONS[prevMonthKey] ??
-    resolvedEditionCache.get(prevMonthKey) ??
-    synthesizeEditionRaw(prevMonthYear, prevMonthNum, anniversaryMonth, 0);
-
-  const prevYearEd =
-    EXPLICIT_MILESTONE_EDITIONS[prevYearKey] ??
-    resolvedEditionCache.get(prevYearKey) ??
-    synthesizeEditionRaw(year - 1, month, anniversaryMonth, 0);
-
-  let bestCandidate = synthesizeEditionRaw(year, month, anniversaryMonth, 0);
-
-  // Perceptual ΔE guard: guarantee clear visual separation from consecutive & prior-year editions
-  for (let attempt = 0; attempt < 12; attempt++) {
-    const candidate = synthesizeEditionRaw(year, month, anniversaryMonth, attempt);
-    const dPrevMonth = computePerceptualDeltaE(
-      candidate.primaryMaterial.color,
-      prevMonthEd.primaryMaterial.color
-    );
-    const dPrevYear = computePerceptualDeltaE(
-      candidate.primaryMaterial.color,
-      prevYearEd.primaryMaterial.color
-    );
-
-    bestCandidate = candidate;
-    if (dPrevMonth >= 16 && dPrevYear >= 16) {
-      break;
-    }
-  }
-
-  resolvedEditionCache.set(key, bestCandidate);
-  return bestCandidate;
+export function getEditionDiagnosticForYearMonth(
+  year: number,
+  month: number,
+  anniversaryMonth = DEFAULT_PROGRESSION_CONFIG.anniversaryMonth
+): ProgressionStepDiagnostic {
+  return getProgressionEngine(anniversaryMonth).getDiagnostic(year, month);
 }
 
 export function getEditionByIdOrKey(
   idOrKey: string,
-  anniversaryMonth = 10
+  anniversaryMonth = DEFAULT_PROGRESSION_CONFIG.anniversaryMonth
 ): SculptureEdition | null {
   if (MATERIAL_EDITION_PRESETS[idOrKey]) {
     return MATERIAL_EDITION_PRESETS[idOrKey];

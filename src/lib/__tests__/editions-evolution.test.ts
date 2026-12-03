@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import {
   CURATED_EDITION_LIST,
@@ -5,6 +6,7 @@ import {
   computePerceptualDeltaE,
   resolveEditionForYearMonth,
 } from "@/editions/catalog";
+import { createRefractiveRippleSystem } from "@/editions/energy-ripple-shader";
 import {
   EVOLUTION_STYLE_MODULES,
   EVOLUTION_TIMING_CONSTANTS,
@@ -159,5 +161,50 @@ describe("Extensible 64-Edition Catalog & 6-Phase Evolution System", () => {
     expect(resolveSoundProfileForEdition(MATERIAL_EDITION_PRESETS["obsidian-chrome"]).id).toBe("obsidian");
     expect(resolveSoundProfileForEdition(MATERIAL_EDITION_PRESETS["iridescent-chrome"]).id).toBe("iridescent");
     expect(resolveSoundProfileForEdition(MATERIAL_EDITION_PRESETS["diamond-crystal"]).id).toBe("anniversary");
+  });
+
+  it("constructs a true multi-layered 3D volumetric ripple synchronized to the active edition palette", () => {
+    const titanium = MATERIAL_EDITION_PRESETS["brushed-titanium"];
+    const emerald = MATERIAL_EDITION_PRESETS["emerald-chrome"];
+    const ripple = createRefractiveRippleSystem(titanium);
+
+    expect(ripple.group.visible).toBe(false);
+    // 5 3D child assemblies: BackSide shell, Core Orb, Secondary 3D Torus Pivot, Primary 3D Torus Pivot, FrontSide shell
+    expect(ripple.group.children.length).toBe(5);
+
+    const quat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.2, 0.4, 0));
+    ripple.setEditionPalette(emerald);
+    ripple.update(0.35, 0.45, 2.5, quat);
+
+    expect(ripple.group.visible).toBe(true);
+    expect(ripple.group.quaternion.angleTo(quat)).toBeLessThan(1e-4);
+
+    // Collect every ShaderMaterial across all 3D layers and verify emerald hue sync + non-zero thickness/opacity
+    const materials: THREE.ShaderMaterial[] = [];
+    ripple.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.ShaderMaterial) {
+        materials.push(obj.material);
+      }
+    });
+    expect(materials.length).toBe(7);
+
+    const hsl = { h: 0, s: 0, l: 0 };
+    for (const mat of materials) {
+      const primaryCol = mat.uniforms.uPrimaryColor.value as THREE.Color;
+      primaryCol.getHSL(hsl);
+      // Emerald green hue (~0.33 - 0.50 in HSL) with real saturation preserved (not washed to white)
+      expect(hsl.h).toBeGreaterThan(0.3);
+      expect(hsl.h).toBeLessThan(0.55);
+      expect(hsl.s).toBeGreaterThan(0.25);
+
+      if (mat.uniforms.uTubeDepth) {
+        expect(mat.uniforms.uTubeDepth.value).toBeGreaterThan(0.2);
+        expect(mat.uniforms.uTubeWidth.value).toBeGreaterThan(0.25);
+      }
+    }
+
+    ripple.reset();
+    expect(ripple.group.visible).toBe(false);
+    ripple.dispose();
   });
 });

@@ -34,6 +34,8 @@ export interface MilestoneSiteConfig {
   expirationTime: WallClockTime;
   /** Optional explicit duration override in milliseconds. */
   celebrationDurationOverrideMs: number | null;
+  /** Persistent deterministic seed governing the non-predictable monthly material progression. */
+  materialProgressionSeed: string;
   /** Choreographed transition timing configuration. */
   visualBehavior: MilestoneVisualBehaviorConfig;
 }
@@ -73,6 +75,7 @@ export const MILESTONE_CONFIG: MilestoneSiteConfig = {
     second: 0,
   },
   celebrationDurationOverrideMs: null,
+  materialProgressionSeed: "nhiczed-sovereign-v1",
   visualBehavior: {
     modeTransitionDurationMs: 900,
     gracefulConclusionDurationMs: 3200,
