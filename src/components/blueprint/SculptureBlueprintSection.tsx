@@ -182,10 +182,15 @@ export function SculptureBlueprintSection({
           className="shrink-0 flex flex-wrap items-center justify-between gap-3 pb-4 lg:pb-3"
           style={revealStyle(120, 10)}
         >
-          <div className="flex items-center gap-4 sm:gap-5">
+          <div className="flex items-center gap-4">
             <p className="text-[13px] sm:text-[14.5px] font-light uppercase tracking-[0.34em] text-[#EDF6FF]">
               NHIC <span className="text-[#85BEFA]/75 mx-0.5">&times;</span> ZED
             </p>
+
+            <span
+              aria-hidden="true"
+              className="h-3.5 w-px bg-[#8AC4FF]/25"
+            />
 
             <button
               ref={backButtonRef}
@@ -193,20 +198,15 @@ export function SculptureBlueprintSection({
               tabIndex={isOpen ? 0 : -1}
               onClick={handleReturnToRings}
               aria-label="Back to the 3D Intertwined Rings"
-              className="group inline-flex items-center gap-2 min-h-[36px] px-3.5 sm:px-4 rounded-full text-[9.5px] sm:text-[10px] font-light uppercase tracking-[0.22em] text-[#CFE7FF] hover:text-white transition-all duration-300 cursor-pointer"
-              style={{
-                backgroundColor: "rgba(7, 25, 58, 0.62)",
-                border: "1px solid rgba(154, 206, 255, 0.36)",
-                backdropFilter: "blur(8px)",
-              }}
+              className="group inline-flex items-center gap-1.5 min-h-[36px] px-1 text-[10px] font-light uppercase tracking-[0.26em] text-[#9CC6EE] hover:text-white transition-colors duration-300 cursor-pointer rounded-sm"
             >
               <CaretUp
                 size={12}
                 weight="light"
                 aria-hidden="true"
-                className="text-[#9FD0FF] transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:text-white"
+                className="transition-transform duration-300 group-hover:-translate-y-0.5"
               />
-              <span>Back to Rings</span>
+              <span>Back</span>
             </button>
           </div>
 
@@ -749,23 +749,7 @@ export function SculptureBlueprintSection({
             className="hidden md:block flex-1 h-px bg-[#8AC4FF]/16 mx-4"
           />
 
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={handleReturnToRings}
-              aria-label="Scroll smoothly back up to the 2 Rings"
-              className="group inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-full text-[8.5px] sm:text-[9px] font-light uppercase tracking-[0.22em] text-[#9BC4EE] hover:text-[#EFF8FF] transition-colors duration-300 cursor-pointer"
-            >
-              <CaretUp
-                size={11}
-                weight="light"
-                aria-hidden="true"
-                className="transition-transform duration-300 group-hover:-translate-y-0.5"
-              />
-              <span>Back to Rings</span>
-            </button>
-            <BlueprintEmblemMark />
-          </div>
+          <BlueprintEmblemMark />
         </footer>
       </div>
     </section>
