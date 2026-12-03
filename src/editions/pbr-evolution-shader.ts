@@ -16,9 +16,8 @@ export interface EvolutionShaderUniforms {
   uWaveProgress: { value: number };
   uAwakening: { value: number };
   uAccumulation: { value: number };
-  uBreakdown: { value: number };
-  uMorphIntensity: { value: number };
   uImpactPulse: { value: number };
+  uMorphIntensity: { value: number };
   uRevealSweep: { value: number };
   uStyleIndex: { value: number };
   uTime: { value: number };
@@ -36,7 +35,9 @@ export interface EvolutionShaderUniforms {
   uNextInlayEnabled: { value: number };
   uPrevInlayColor: { value: THREE.Color };
   uNextInlayColor: { value: THREE.Color };
+  uPrevInlayWidth: { value: number };
   uNextInlayWidth: { value: number };
+  uPrevInlayRoughness: { value: number };
   uNextInlayRoughness: { value: number };
 }
 
@@ -48,32 +49,35 @@ export interface EvolvablePBRMaterialHandle {
     next: RingMaterialSpec,
     edgeHex: string,
     impactHex: string,
-    styleIndex: number
+    styleIndex: number,
+    initialWave?: number
   ) => void;
+  /** Continuously interpolates non-shader physical scalar properties (clearcoat, iridescence, envMapIntensity, bumpScale). */
+  syncScalarBlend: (blendFactor: number) => void;
   setInstantSpec: (spec: RingMaterialSpec) => void;
 }
 
 /**
- * Custom Shader-Enhanced PBR MeshPhysicalMaterial
+ * Seamless Continuous 3D Spatial Evolution PBR Shader
  * ----------------------------------------------------------------------------
- * Supports:
- * - 8 Procedural Craftsmanship Micro-Surface Finishes (anisotropic brushed,
- *   machined grooves, folded Damascus, engraved fluting, crystalline facets,
- *   aerospace carbon weave, Widmanstätten meteorite, liquid mirror).
- * - Recessed center metallic inlays upgraded per edition.
- * - 15 distinct 3D geometry-following 6-phase evolution propagation shaders.
+ * Zero `floor()` quantization blocks, zero UV-seam discontinuities, and continuous
+ * frame-by-frame interpolation of ALL physical material properties (color in linear
+ * light space, metalness, roughness, clearcoat, iridescence, envMapIntensity, bumpScale,
+ * micro-surface craftsmanship, and metallic center inlays).
  */
 export function createEvolvablePBRMaterial(
   initialSpec: RingMaterialSpec,
   bumpTexture: THREE.Texture
 ): EvolvablePBRMaterialHandle {
+  let prevSpecRef: RingMaterialSpec = initialSpec;
+  let nextSpecRef: RingMaterialSpec = initialSpec;
+
   const uniforms: EvolutionShaderUniforms = {
     uWaveProgress: { value: 1.0 },
     uAwakening: { value: 0.0 },
     uAccumulation: { value: 0.0 },
-    uBreakdown: { value: 0.0 },
-    uMorphIntensity: { value: 0.0 },
     uImpactPulse: { value: 0.0 },
+    uMorphIntensity: { value: 0.0 },
     uRevealSweep: { value: -1.0 },
     uStyleIndex: { value: 0.0 },
     uTime: { value: 0.0 },
@@ -91,7 +95,9 @@ export function createEvolvablePBRMaterial(
     uNextInlayEnabled: { value: initialSpec.inlay.enabled ? 1.0 : 0.0 },
     uPrevInlayColor: new THREE.Uniform(new THREE.Color(initialSpec.inlay.color)),
     uNextInlayColor: new THREE.Uniform(new THREE.Color(initialSpec.inlay.color)),
+    uPrevInlayWidth: { value: initialSpec.inlay.width },
     uNextInlayWidth: { value: initialSpec.inlay.width },
+    uPrevInlayRoughness: { value: initialSpec.inlay.roughness },
     uNextInlayRoughness: { value: initialSpec.inlay.roughness },
   };
 
@@ -108,7 +114,7 @@ export function createEvolvablePBRMaterial(
     envMapIntensity: initialSpec.envMapIntensity,
   });
 
-  material.customProgramCacheKey = () => "nhiczed-evolvable-craft-pbr-v2";
+  material.customProgramCacheKey = () => "nhiczed-seamless-continuous-pbr-v3";
 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -122,6 +128,7 @@ export function createEvolvablePBRMaterial(
         uniform float uStyleIndex;
         uniform float uTime;
         varying vec3 vSculptLocalPos;
+        varying vec3 vSculptWorldPos;
         varying vec2 vSculptUv;
         `
       )
@@ -130,21 +137,14 @@ export function createEvolvablePBRMaterial(
         `#include <begin_vertex>
         vSculptLocalPos = position;
         vSculptUv = uv;
+        vec4 worldPosTmp = modelMatrix * vec4(position, 1.0);
+        vSculptWorldPos = worldPosTmp.xyz;
 
+        // Smooth C-infinity normal breathing localized gently along the continuous wavefront (strictly <= 0.016 units)
         if (uMorphIntensity > 0.001) {
-          float spineAngle = uv.x * 1.04719755;
-          float frontDist = abs(fract(uv.x / 6.0) - uWaveProgress);
-          float crest = exp(-frontDist * frontDist * 24.0);
-          float ripple = sin(spineAngle * 6.0 - uTime * 3.4) * 0.016;
-          if (uStyleIndex > 0.5 && uStyleIndex < 2.5) {
-            ripple = sign(sin(spineAngle * 12.0)) * 0.014;
-          } else if (uStyleIndex > 9.5 && uStyleIndex < 11.5) {
-            ripple = cos(spineAngle * 8.0) * 0.018;
-          } else if (uStyleIndex > 13.5) {
-            ripple = sin(spineAngle * 4.0 + uv.y * 6.283) * 0.022;
-          }
-          // Bounded strictly <= 0.022 units so surface morph NEVER violates solid collision margin
-          transformed += objectNormal * (ripple * uMorphIntensity * (0.3 + 0.7 * crest));
+          float phase = atan(position.y, position.x);
+          float sweep = sin(phase * 3.0 - uTime * 2.8) * cos(position.z * 2.2 + uTime * 1.9);
+          transformed += objectNormal * (sweep * 0.014 * uMorphIntensity);
         }
         `
       );
@@ -156,9 +156,8 @@ export function createEvolvablePBRMaterial(
         uniform float uWaveProgress;
         uniform float uAwakening;
         uniform float uAccumulation;
-        uniform float uBreakdown;
-        uniform float uMorphIntensity;
         uniform float uImpactPulse;
+        uniform float uMorphIntensity;
         uniform float uRevealSweep;
         uniform float uStyleIndex;
         uniform float uTime;
@@ -176,166 +175,184 @@ export function createEvolvablePBRMaterial(
         uniform float uNextInlayEnabled;
         uniform vec3 uPrevInlayColor;
         uniform vec3 uNextInlayColor;
+        uniform float uPrevInlayWidth;
         uniform float uNextInlayWidth;
+        uniform float uPrevInlayRoughness;
         uniform float uNextInlayRoughness;
 
         varying vec3 vSculptLocalPos;
+        varying vec3 vSculptWorldPos;
         varying vec2 vSculptUv;
 
-        float sculptGyroid(vec3 p) {
+        // Smooth C-infinity 3D organic flow field (zero blocks, zero grid artifacts)
+        float smoothGyroid(vec3 p) {
           return dot(sin(p), cos(p.yzx));
         }
 
+        float continuousFlowNoise(vec3 p) {
+          float g1 = smoothGyroid(p * 1.45);
+          float g2 = smoothGyroid(p * 2.95 + vec3(1.7, -2.3, 0.9)) * 0.42;
+          return (g1 + g2) * 0.36; // Smoothly normalized roughly in [-0.7, +0.7]
+        }
+
+        float quinticStep(float edge0, float edge1, float x) {
+          float t = clamp((x - edge0) / max(0.0001, edge1 - edge0), 0.0, 1.0);
+          return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+        }
+
+        // Perceptually clean color blending avoiding muddy gray midpoints
+        vec3 mixCleanMetallic(vec3 a, vec3 b, float t) {
+          vec3 linA = pow(max(a, vec3(0.0001)), vec3(1.4));
+          vec3 linB = pow(max(b, vec3(0.0001)), vec3(1.4));
+          return pow(mix(linA, linB, t), vec3(1.0 / 1.4));
+        }
+
         vec3 thermalThinFilmTint(float x) {
-          vec3 straw = vec3(0.92, 0.78, 0.58);
-          vec3 violet = vec3(0.74, 0.60, 0.88);
-          vec3 steelBlue = vec3(0.58, 0.78, 0.96);
+          vec3 straw = vec3(0.94, 0.82, 0.62);
+          vec3 violet = vec3(0.76, 0.66, 0.90);
+          vec3 steelBlue = vec3(0.62, 0.80, 0.97);
           if (x < 0.5) return mix(straw, violet, x * 2.0);
           return mix(violet, steelBlue, (x - 0.5) * 2.0);
         }
 
-        // Returns vec2(albedoMultiplier [0.85..1.12], roughnessDelta [-0.08..+0.12])
-        vec2 evalCraftSurface(vec3 p, vec2 rUv, float craftIdx) {
+        // Smooth procedural craftsmanship micro-surfaces (ZERO floor() blocks anywhere)
+        vec2 evalSmoothCraftSurface(vec3 p, vec2 rUv, float craftIdx) {
+          float profAngle = rUv.y * 6.2831853;
+          float loopAngle = atan(p.y, p.x);
+
           if (craftIdx < 0.5) {
             // 0: Brushed Anisotropic
-            float grain = sin(rUv.y * 190.0 + sin(rUv.x * 12.0) * 1.5) * 0.5 + 0.5;
-            return vec2(0.97 + grain * 0.06, (grain - 0.5) * 0.04);
+            float grain = sin(profAngle * 34.0 + sin(loopAngle * 4.0) * 1.6) * 0.5 + 0.5;
+            return vec2(0.97 + grain * 0.06, (grain - 0.5) * 0.038);
           } else if (craftIdx < 1.5) {
             // 1: Precision Machined Grooves
-            float groove = smoothstep(0.65, 0.92, abs(sin(rUv.y * 75.398)));
-            return vec2(0.93 + groove * 0.11, (1.0 - groove) * 0.09);
+            float groove = smoothstep(0.58, 0.94, abs(sin(profAngle * 14.0)));
+            return vec2(0.94 + groove * 0.09, (1.0 - groove) * 0.08);
           } else if (craftIdx < 2.5) {
             // 2: Folded Damascus Steel
-            float fold = sin(p.x * 11.0 + sin(p.y * 9.0 + p.z * 7.0) * 2.2) * 0.5 + 0.5;
-            float bands = smoothstep(0.28, 0.72, fold);
-            return vec2(0.86 + bands * 0.22, (1.0 - bands) * 0.11);
+            float fold = sin(p.x * 8.5 + smoothGyroid(p * 3.8) * 1.9) * 0.5 + 0.5;
+            float bands = quinticStep(0.24, 0.76, fold);
+            return vec2(0.87 + bands * 0.21, (1.0 - bands) * 0.1);
           } else if (craftIdx < 3.5) {
             // 3: Engraved Architectural Fluting
-            float flute = sin((rUv.x * 24.0 + rUv.y * 12.0) * 3.14159) * 0.5 + 0.5;
-            return vec2(0.92 + flute * 0.13, (0.5 - flute) * 0.08);
+            float flute = sin(loopAngle * 18.0 + profAngle * 4.0) * 0.5 + 0.5;
+            return vec2(0.93 + flute * 0.11, (0.5 - flute) * 0.075);
           } else if (craftIdx < 4.5) {
-            // 4: Crystalline Facets
-            vec3 fp = floor(p * 8.5);
-            float fHash = fract(sin(dot(fp, vec3(12.9898, 78.233, 45.164))) * 43758.5453);
-            return vec2(0.91 + fHash * 0.18, (fHash - 0.5) * 0.07 - 0.03);
+            // 4: Smooth Prismatic Crystal Facet Sheen (interference ripples, zero voxel blocks)
+            float f1 = sin(p.x * 7.2 + p.y * 5.4 - p.z * 6.1);
+            float f2 = sin(p.x * -5.8 + p.y * 7.9 + p.z * 4.7);
+            float shimmer = quinticStep(-0.3, 0.85, abs(f1 * f2));
+            return vec2(0.93 + shimmer * 0.15, (0.45 - shimmer) * 0.06 - 0.02);
           } else if (craftIdx < 5.5) {
-            // 5: Aerospace Forged Carbon Weave
-            float tx = sin(rUv.x * 48.0 + rUv.y * 48.0);
-            float ty = sin(rUv.x * 48.0 - rUv.y * 48.0);
-            float twill = smoothstep(-0.2, 0.6, tx * ty);
-            return vec2(0.84 + twill * 0.24, (1.0 - twill) * 0.13);
+            // 5: Smooth Aerospace Carbon Weave
+            float w1 = sin(loopAngle * 28.0 + profAngle * 8.0);
+            float w2 = sin(loopAngle * 28.0 - profAngle * 8.0);
+            float twill = quinticStep(-0.25, 0.65, w1 * w2);
+            return vec2(0.86 + twill * 0.2, (1.0 - twill) * 0.11);
           } else if (craftIdx < 6.5) {
-            // 6: Widmanstatten Meteorite Alloy
-            float w1 = sin(p.x * 14.0 + p.y * 8.0);
-            float w2 = sin(p.x * 9.0 - p.y * 15.0);
-            float lamella = smoothstep(0.1, 0.85, abs(w1 * w2));
-            return vec2(0.88 + lamella * 0.19, (1.0 - lamella) * 0.1);
+            // 6: Widmanstatten Meteorite Sheen
+            float m1 = sin(p.x * 11.0 + p.y * 6.5 + p.z * 4.0);
+            float m2 = sin(p.x * 7.0 - p.y * 12.0 + p.z * 5.0);
+            float lamella = quinticStep(0.08, 0.88, abs(m1 * m2));
+            return vec2(0.89 + lamella * 0.17, (1.0 - lamella) * 0.09);
           }
-          // 7: Mirror Liquid
+          // 7: Liquid Mirror
           return vec2(1.02, -0.02);
         }
 
-        // Returns vec3(materialMask [0..1], seamIntensity [0..1], fractureDarken [0..1])
-        vec3 evaluateSixPhaseField(vec3 p, vec2 rUv, float prog, float styleIdx) {
+        // Returns vec3(continuousMask [0..1], luminousWaveCrest [0..1], thermalBand [0..1])
+        // Guaranteed 100% continuous in 3D world & object space across BOTH rings with zero seams or blocks.
+        vec3 evaluateContinuousWave(vec3 localP, vec3 worldP, vec2 rUv, float prog, float styleIdx) {
           if (prog >= 0.999) return vec3(1.0, 0.0, 0.0);
           if (prog <= 0.001) return vec3(0.0, 0.0, 0.0);
 
-          float uLoop = fract(rUv.x / 6.0);
-          float apexDist = abs(uLoop - 0.5) * 2.0;
-          float spatialCoord = apexDist;
-          float feather = 0.055;
-          float fractureBoost = 0.0;
+          float flow = continuousFlowNoise(worldP * 0.95 + vec3(0.0, 0.0, uTime * 0.22));
+          float fineFlow = smoothGyroid(localP * 2.2 - vec3(uTime * 0.35)) * 0.065;
+          float loopAngle = atan(localP.y, localP.x);
+          // Smooth periodic [0..1] coordinate from upper apex to lower apex along curve
+          float apexCoord = 0.5 - 0.5 * sin(loopAngle);
+          // Smooth world-space left-to-right and top-to-bottom coordinates synchronized across both rings
+          float worldTopDown = clamp(1.0 - (worldP.y + 3.2) / 6.4, 0.0, 1.0);
+          float worldDiag = clamp((worldP.x * 0.58 + worldP.y * 0.72 + 3.3) / 6.6, 0.0, 1.0);
+          float worldRadial = clamp(length(worldP.xy) / 3.45, 0.0, 1.0);
+          float profileSmooth = 0.5 - 0.5 * cos(rUv.y * 6.2831853);
+
+          float spatialField = apexCoord;
+          float feather = 0.17; // Generous liquid-smooth feathering for zero harsh edges
 
           int st = int(floor(styleIdx + 0.5));
           if (st == 0 || st == 12) {
-            // Liquid Metal Reconstruction / Metallic Fluid Solidification
-            float flow = sin(rUv.y * 12.566 + uTime * 2.8) * 0.05 + sin(p.x * 3.8 + p.y * 2.6) * 0.035;
-            spatialCoord = clamp(apexDist + flow, 0.0, 1.0);
-            feather = 0.042;
+            // Liquid Metal Reconstruction / Fluid Solidification — organic flowing meniscus from top across both rings
+            spatialField = clamp(worldTopDown * 0.84 + flow * 0.24 + fineFlow, 0.0, 1.0);
+            feather = 0.16;
           } else if (st == 1 || st == 4) {
-            // Crystal Formation / Diamond Crystallization
-            vec3 cellP = floor(p * (st == 4 ? 9.0 : 7.0));
-            float h = fract(sin(dot(cellP, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-            float poles = st == 4 ? abs(sin(uLoop * 6.28318)) : apexDist;
-            spatialCoord = clamp(poles * 0.8 + h * 0.24, 0.0, 1.0);
-            feather = 0.024;
-            fractureBoost = 0.55;
-          } else if (st == 2) {
-            // Obsidian Fracture — angular cracking network
-            float crack = abs(sculptGyroid(p * 6.8));
-            spatialCoord = clamp(apexDist * 0.72 + crack * 0.34, 0.0, 1.0);
-            feather = 0.028;
-            fractureBoost = 1.0;
+            // Crystal Formation / Diamond Crystallization — radiant dual-pole prismatic sweep
+            float dualWave = 0.5 - 0.5 * cos(loopAngle * 2.0);
+            spatialField = clamp(dualWave * 0.76 + worldRadial * 0.22 + flow * 0.16, 0.0, 1.0);
+            feather = 0.15;
+          } else if (st == 2 || st == 8) {
+            // Obsidian Fracture / Surface Shedding — inner bevel flowing smoothly outward across curvature
+            spatialField = clamp(profileSmooth * 0.45 + worldDiag * 0.5 + flow * 0.18, 0.0, 1.0);
+            feather = 0.16;
           } else if (st == 3 || st == 6) {
-            // Metallic Forging / Thermal Oxidation — isothermal heat wave
-            float vertical = 1.0 - clamp((p.y + 3.2) / 6.4, 0.0, 1.0);
-            spatialCoord = clamp(vertical + sin(p.x * 2.6) * 0.045, 0.0, 1.0);
-            feather = 0.088;
+            // Metallic Forging / Thermal Oxidation — continuous rising isothermal wave
+            spatialField = clamp((1.0 - worldTopDown) * 0.88 + flow * 0.18, 0.0, 1.0);
+            feather = 0.21;
           } else if (st == 5 || st == 9) {
-            // Molecular Reassembly / Magnetic Fragment Reconstruction
-            float g = sculptGyroid(p * 5.8 + vec3(0.0, 0.0, uTime * 0.6)) * 0.5 + 0.5;
-            spatialCoord = clamp(apexDist * 0.68 + g * 0.36, 0.0, 1.0);
-            feather = 0.036;
-            fractureBoost = 0.7;
+            // Molecular Reassembly / Magnetic Reconstruction — smooth spiral wave converging across both rings
+            float spiral = 0.5 + 0.5 * sin(loopAngle - worldP.z * 0.9);
+            spatialField = clamp(worldDiag * 0.7 + spiral * 0.22 + flow * 0.16, 0.0, 1.0);
+            feather = 0.18;
           } else if (st == 7 || st == 11 || st == 13) {
-            // Energy Infusion / Iridescent Phase / Light-Driven
-            float diag = clamp((p.x * 0.55 + p.y * 0.85 + 3.2) / 6.4, 0.0, 1.0);
-            spatialCoord = clamp(diag + sin(rUv.y * 6.283) * 0.05, 0.0, 1.0);
-            feather = 0.075;
-          } else if (st == 8) {
-            // Surface Material Shedding — inner bevel peeling outward
-            float prof = abs(fract(rUv.y) - 0.5) * 2.0;
-            spatialCoord = clamp(prof * 0.7 + apexDist * 0.34, 0.0, 1.0);
-            feather = 0.045;
-            fractureBoost = 0.6;
+            // Energy Infusion / Iridescent Phase / Light-Driven — sweeping diagonal luminous wave
+            spatialField = clamp(worldDiag * 0.86 + flow * 0.18 + fineFlow * 0.5, 0.0, 1.0);
+            feather = 0.2;
           } else if (st == 10) {
-            // Precision Mechanical Assembly — stepped architectural segments
-            float sector = floor(uLoop * 16.0) / 16.0;
-            spatialCoord = clamp(abs(sector - 0.5) * 1.92 + fract(rUv.y) * 0.06, 0.0, 1.0);
-            feather = 0.025;
+            // Precision Mechanical Assembly — continuous curved sweep from apex around both flanks
+            spatialField = clamp(apexCoord * 0.86 + profileSmooth * 0.12 + fineFlow * 0.4, 0.0, 1.0);
+            feather = 0.16;
           } else {
-            // 14: Controlled Geometric Morphing
-            float wave = 0.5 + 0.5 * sin(uLoop * 12.566 + p.y * 1.4);
-            spatialCoord = clamp(apexDist * 0.74 + wave * 0.28, 0.0, 1.0);
-            feather = 0.05;
+            // 14: Controlled Geometric Morphing — smooth radial harmonic wave
+            spatialField = clamp(worldRadial * 0.75 + apexCoord * 0.2 + flow * 0.15, 0.0, 1.0);
+            feather = 0.18;
           }
 
-          float threshold = prog * (1.0 + feather * 2.2) - feather;
-          float mask = 1.0 - smoothstep(threshold - feather, threshold + feather, spatialCoord);
-          float seam = exp(-pow((spatialCoord - threshold) / max(0.018, feather * 0.75), 2.0));
-          float fractureDark = seam * fractureBoost;
-          return vec3(mask, seam, fractureDark);
+          float sweepPos = prog * (1.0 + feather * 2.4) - feather * 1.2;
+          float mask = 1.0 - quinticStep(sweepPos - feather, sweepPos + feather, spatialField);
+          float crest = exp(-pow((spatialField - sweepPos) / (feather * 0.62), 2.0));
+          float thermal = exp(-pow((spatialField - sweepPos) / (feather * 1.15), 2.0));
+          // Fade crest smoothly at start (0) and completion (1) so emission never pops
+          float endFade = smoothstep(0.0, 0.08, prog) * smoothstep(1.0, 0.9, prog);
+          return vec3(mask, crest * endFade, thermal * endFade);
         }
         `
       )
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
-        vec3 evoState = evaluateSixPhaseField(vSculptLocalPos, vSculptUv, uWaveProgress, uStyleIndex);
-        float evoMask = evoState.x;
-        float evoSeam = evoState.y;
-        float evoFracture = evoState.z;
+        vec3 evoField = evaluateContinuousWave(vSculptLocalPos, vSculptWorldPos, vSculptUv, uWaveProgress, uStyleIndex);
+        float evoMask = evoField.x;
+        float evoCrest = evoField.y;
+        float evoThermal = evoField.z;
 
-        vec2 prevCraft = evalCraftSurface(vSculptLocalPos, vSculptUv, uPrevCraftIdx);
-        vec2 nextCraft = evalCraftSurface(vSculptLocalPos, vSculptUv, uNextCraftIdx);
+        vec2 prevCraft = evalSmoothCraftSurface(vSculptLocalPos, vSculptUv, uPrevCraftIdx);
+        vec2 nextCraft = evalSmoothCraftSurface(vSculptLocalPos, vSculptUv, uNextCraftIdx);
         float craftAlbedo = mix(prevCraft.x, nextCraft.x, evoMask);
         float craftRoughDelta = mix(prevCraft.y, nextCraft.y, evoMask);
 
-        vec3 baseCol = mix(uPrevColor, uNextColor, evoMask) * craftAlbedo;
+        vec3 baseCol = mixCleanMetallic(uPrevColor, uNextColor, evoMask) * craftAlbedo;
 
-        // Subtle recessed metallic center inlay channel
-        float profCenter = abs(fract(vSculptUv.y + 0.25) - 0.5) * 2.0;
-        float inlayMask = 1.0 - smoothstep(uNextInlayWidth * 0.7, uNextInlayWidth, profCenter);
+        // Smooth recessed metallic center inlay channel (continuous periodic cos profile, zero seam)
+        float profRidge = 1.0 - abs(sin(vSculptUv.y * 6.2831853));
+        float curInlayWidth = mix(uPrevInlayWidth, uNextInlayWidth, evoMask);
+        float inlayMask = quinticStep(1.0 - curInlayWidth * 1.25, 1.0 - curInlayWidth * 0.4, profRidge);
         float inlayBlend = mix(uPrevInlayEnabled, uNextInlayEnabled, evoMask) * inlayMask;
-        vec3 inlayCol = mix(uPrevInlayColor, uNextInlayColor, evoMask);
+        vec3 inlayCol = mixCleanMetallic(uPrevInlayColor, uNextInlayColor, evoMask);
         baseCol = mix(baseCol, inlayCol, inlayBlend * 0.72);
 
-        // Phase 3 controlled thermal or fracture treatment along wavefront
-        if (uWaveProgress > 0.001 && uWaveProgress < 0.999) {
-          if (uStyleIndex > 2.5 && uStyleIndex < 6.5 && (abs(uStyleIndex - 3.0) < 0.5 || abs(uStyleIndex - 6.0) < 0.5)) {
-            baseCol = mix(baseCol, thermalThinFilmTint(evoMask), evoSeam * 0.48);
-          }
-          baseCol *= (1.0 - evoFracture * uBreakdown * 0.35);
+        // Subtle thin-film thermal tempering shimmer strictly on forging / oxidation styles
+        if (evoThermal > 0.002 && (abs(uStyleIndex - 3.0) < 0.5 || abs(uStyleIndex - 6.0) < 0.5)) {
+          baseCol = mix(baseCol, thermalThinFilmTint(evoMask), evoThermal * 0.36);
         }
 
         diffuseColor.rgb *= baseCol;
@@ -345,8 +362,9 @@ export function createEvolvablePBRMaterial(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
         float blendedRough = mix(uPrevRoughness, uNextRoughness, evoMask) + craftRoughDelta;
-        blendedRough = mix(blendedRough, uNextInlayRoughness, inlayBlend * 0.8);
-        blendedRough = mix(blendedRough, 0.04, evoSeam * 0.55);
+        float blendedInlayRough = mix(uPrevInlayRoughness, uNextInlayRoughness, evoMask);
+        blendedRough = mix(blendedRough, blendedInlayRough, inlayBlend * 0.8);
+        blendedRough = mix(blendedRough, 0.04, evoCrest * 0.52);
         roughnessFactor = clamp(blendedRough, 0.03, 1.0);
         `
       )
@@ -359,48 +377,73 @@ export function createEvolvablePBRMaterial(
       .replace(
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
-        // Phase 1 subsurface awakening threads
+        float loopAng = atan(vSculptLocalPos.y, vSculptLocalPos.x);
+
+        // Phase 1: Subtle subsurface energy awakening beneath the metal
         if (uAwakening > 0.001) {
-          float thread = smoothstep(0.65, 1.0, sin(vSculptUv.x * 12.566 - uTime * 2.6));
-          totalEmissiveRadiance += uEdgeColor * (uAwakening * thread * 0.11);
+          float underglow = 0.5 + 0.5 * sin(loopAng * 2.0 - uTime * 2.4);
+          totalEmissiveRadiance += uEdgeColor * (uAwakening * underglow * 0.09);
         }
-        // Phase 2 energy accumulation traveling cleanly along the curved ribbon ridge
+
+        // Phase 2: Smooth light wave accumulating along curved ribbon geometry
         if (uAccumulation > 0.001) {
-          float ridge = 1.0 - smoothstep(0.06, 0.24, abs(fract(vSculptUv.y + 0.25) - 0.5) * 2.0);
-          float pulse = 0.5 + 0.5 * sin(vSculptUv.x * 18.849 - uTime * 5.2);
-          totalEmissiveRadiance += uEdgeColor * (uAccumulation * ridge * pulse * 0.26);
+          float smoothRidge = pow(max(0.0, 1.0 - abs(sin(vSculptUv.y * 6.2831853))), 2.2);
+          float travelingLight = 0.5 + 0.5 * sin(loopAng * 3.0 - uTime * 5.0);
+          totalEmissiveRadiance += uEdgeColor * (uAccumulation * (0.28 + smoothRidge * 0.72) * travelingLight * 0.24);
         }
-        // Phase 3-4 incandescent transformation wavefront
-        if (evoSeam > 0.002 && uWaveProgress > 0.001 && uWaveProgress < 0.999) {
-          totalEmissiveRadiance += uEdgeColor * (evoSeam * (0.28 + uBreakdown * 0.22));
-        }
-        // Phase 5 brief controlled impact illumination surge
+
+        // Phase 3: Controlled transformation impact illumination surge
         if (uImpactPulse > 0.001) {
-          totalEmissiveRadiance += uImpactColor * (uImpactPulse * 0.22);
+          totalEmissiveRadiance += uImpactColor * (uImpactPulse * 0.26);
         }
-        // Phase 6 final craftsmanship specular sweep
+
+        // Phase 4: Soft continuous liquid-light boundary along the evolving wavefront
+        if (evoCrest > 0.002) {
+          totalEmissiveRadiance += uEdgeColor * (evoCrest * 0.24);
+        }
+
+        // Phase 5: Final craftsmanship grazing specular sweep
         if (uRevealSweep > -0.95 && uRevealSweep < 1.55) {
-          float projSweep = (vSculptLocalPos.x * 0.14 + vSculptLocalPos.y * 0.14) + 0.5;
-          float sweepBand = exp(-pow((projSweep - uRevealSweep) / 0.12, 2.0));
-          totalEmissiveRadiance += uImpactColor * (sweepBand * 0.2);
+          float proj = (vSculptWorldPos.x * 0.14 + vSculptWorldPos.y * 0.14) + 0.5;
+          float band = exp(-pow((proj - uRevealSweep) / 0.14, 2.0));
+          totalEmissiveRadiance += uImpactColor * (band * 0.22);
         }
         `
       );
   };
 
-  const applyScalarMaterialProps = (spec: RingMaterialSpec) => {
-    material.bumpScale = spec.bumpScale;
-    material.clearcoat = spec.clearcoat;
-    material.clearcoatRoughness = spec.clearcoatRoughness;
-    material.iridescence = spec.iridescence;
-    material.iridescenceIOR = spec.iridescenceIOR;
-    material.envMapIntensity = spec.envMapIntensity;
+  const applyScalarInterpolated = (
+    a: RingMaterialSpec,
+    b: RingMaterialSpec,
+    t: number
+  ) => {
+    const k = Math.min(1, Math.max(0, t));
+    material.bumpScale = THREE.MathUtils.lerp(a.bumpScale, b.bumpScale, k);
+    material.clearcoat = THREE.MathUtils.lerp(a.clearcoat, b.clearcoat, k);
+    material.clearcoatRoughness = THREE.MathUtils.lerp(
+      a.clearcoatRoughness,
+      b.clearcoatRoughness,
+      k
+    );
+    material.iridescence = THREE.MathUtils.lerp(a.iridescence, b.iridescence, k);
+    material.iridescenceIOR = THREE.MathUtils.lerp(
+      a.iridescenceIOR,
+      b.iridescenceIOR,
+      k
+    );
+    material.envMapIntensity = THREE.MathUtils.lerp(
+      a.envMapIntensity,
+      b.envMapIntensity,
+      k
+    );
   };
 
   return {
     material,
     uniforms,
-    setTransitionPair(prev, next, edgeHex, impactHex, styleIndex) {
+    setTransitionPair(prev, next, edgeHex, impactHex, styleIndex, initialWave = 0) {
+      prevSpecRef = prev;
+      nextSpecRef = next;
       uniforms.uPrevColor.value.set(prev.color);
       uniforms.uNextColor.value.set(next.color);
       uniforms.uEdgeColor.value.set(edgeHex);
@@ -415,13 +458,20 @@ export function createEvolvablePBRMaterial(
       uniforms.uNextInlayEnabled.value = next.inlay.enabled ? 1.0 : 0.0;
       uniforms.uPrevInlayColor.value.set(prev.inlay.color);
       uniforms.uNextInlayColor.value.set(next.inlay.color);
+      uniforms.uPrevInlayWidth.value = prev.inlay.width;
       uniforms.uNextInlayWidth.value = next.inlay.width;
+      uniforms.uPrevInlayRoughness.value = prev.inlay.roughness;
       uniforms.uNextInlayRoughness.value = next.inlay.roughness;
       uniforms.uStyleIndex.value = styleIndex;
-      uniforms.uWaveProgress.value = 0.0;
-      applyScalarMaterialProps(next);
+      uniforms.uWaveProgress.value = initialWave;
+      applyScalarInterpolated(prev, next, initialWave);
+    },
+    syncScalarBlend(blendFactor: number) {
+      applyScalarInterpolated(prevSpecRef, nextSpecRef, blendFactor);
     },
     setInstantSpec(spec) {
+      prevSpecRef = spec;
+      nextSpecRef = spec;
       uniforms.uPrevColor.value.set(spec.color);
       uniforms.uNextColor.value.set(spec.color);
       uniforms.uPrevRoughness.value = spec.roughness;
@@ -434,16 +484,17 @@ export function createEvolvablePBRMaterial(
       uniforms.uNextInlayEnabled.value = spec.inlay.enabled ? 1.0 : 0.0;
       uniforms.uPrevInlayColor.value.set(spec.inlay.color);
       uniforms.uNextInlayColor.value.set(spec.inlay.color);
+      uniforms.uPrevInlayWidth.value = spec.inlay.width;
       uniforms.uNextInlayWidth.value = spec.inlay.width;
+      uniforms.uPrevInlayRoughness.value = spec.inlay.roughness;
       uniforms.uNextInlayRoughness.value = spec.inlay.roughness;
       uniforms.uWaveProgress.value = 1.0;
       uniforms.uAwakening.value = 0.0;
       uniforms.uAccumulation.value = 0.0;
-      uniforms.uBreakdown.value = 0.0;
-      uniforms.uMorphIntensity.value = 0.0;
       uniforms.uImpactPulse.value = 0.0;
+      uniforms.uMorphIntensity.value = 0.0;
       uniforms.uRevealSweep.value = -1.0;
-      applyScalarMaterialProps(spec);
+      applyScalarInterpolated(spec, spec, 1);
     },
   };
 }

@@ -32,7 +32,15 @@ export interface IntertwinedRingsSceneProps {
   activeEdition: SculptureEdition;
   sequenceCommand: SculptureSequenceCommand | null;
   isCelebratingModalOpen: boolean;
-  onSequenceComplete?: (commandId: number, kind: SculptureSequenceCommand["kind"]) => void;
+  /** Fires smoothly as final settlement begins (~90% progress) so Celebration UI enters seamlessly. */
+  onRevealReady?: (
+    commandId: number,
+    kind: SculptureSequenceCommand["kind"]
+  ) => void;
+  onSequenceComplete?: (
+    commandId: number,
+    kind: SculptureSequenceCommand["kind"]
+  ) => void;
 }
 
 /**
@@ -348,6 +356,7 @@ export function IntertwinedRingsScene({
   activeEdition,
   sequenceCommand,
   isCelebratingModalOpen,
+  onRevealReady,
   onSequenceComplete,
 }: IntertwinedRingsSceneProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -363,6 +372,7 @@ export function IntertwinedRingsScene({
     activeEdition,
     sequenceCommand,
     isCelebratingModalOpen,
+    onRevealReady,
     onSequenceComplete,
   });
 
@@ -372,6 +382,7 @@ export function IntertwinedRingsScene({
       activeEdition,
       sequenceCommand,
       isCelebratingModalOpen,
+      onRevealReady,
       onSequenceComplete,
     };
   }, [
@@ -379,6 +390,7 @@ export function IntertwinedRingsScene({
     activeEdition,
     sequenceCommand,
     isCelebratingModalOpen,
+    onRevealReady,
     onSequenceComplete,
   ]);
 
@@ -745,6 +757,14 @@ export function IntertwinedRingsScene({
     let fromEdition: SculptureEdition = initialEd;
     let toEdition: SculptureEdition = initialEd;
     let impactSoundFired = false;
+    let revealReadyFired = false;
+
+    // Residual smoothed cinematic offsets so returning to resting poise is 100% seamless
+    let smoothCinYaw = 0;
+    let smoothCinPitch = 0;
+    let smoothCinSpread = 0;
+    let smoothCinTilt = 0;
+    let smoothCamDolly = 0;
 
     const updateAtmosphereDom = (hex: string, alpha: number) => {
       if (!glowLayerRef.current) return;
@@ -793,6 +813,7 @@ export function IntertwinedRingsScene({
       activeStage = "forward-evolve";
       stageElapsedMs = 0;
       impactSoundFired = false;
+      revealReadyFired = false;
       interactionState = "evolving";
       setCursorMode("default");
       physics.resetInteractionVelocities();
@@ -803,21 +824,24 @@ export function IntertwinedRingsScene({
         toEdition.primaryMaterial,
         toEdition.evolutionEdgeColor,
         toEdition.impactColor,
-        styleMod.shaderStyleIndex
+        styleMod.shaderStyleIndex,
+        0
       );
       handleB.setTransitionPair(
         fromEdition.secondaryMaterial,
         toEdition.secondaryMaterial,
         toEdition.evolutionEdgeColor,
         toEdition.impactColor,
-        styleMod.shaderStyleIndex
+        styleMod.shaderStyleIndex,
+        0
       );
       handleInner.setTransitionPair(
         fromEdition.innerRingMaterial ?? fromEdition.primaryMaterial,
         toEdition.innerRingMaterial ?? toEdition.primaryMaterial,
         toEdition.evolutionEdgeColor,
         toEdition.impactColor,
-        styleMod.shaderStyleIndex
+        styleMod.shaderStyleIndex,
+        0
       );
       particleMat.color.set(toEdition.evolutionEdgeColor);
       shockwaveMat.color.set(toEdition.impactColor);
@@ -860,26 +884,25 @@ export function IntertwinedRingsScene({
           toEdition.primaryMaterial,
           toEdition.evolutionEdgeColor,
           toEdition.impactColor,
-          styleMod.shaderStyleIndex
+          styleMod.shaderStyleIndex,
+          1.0
         );
         handleB.setTransitionPair(
           fromEdition.secondaryMaterial,
           toEdition.secondaryMaterial,
           toEdition.evolutionEdgeColor,
           toEdition.impactColor,
-          styleMod.shaderStyleIndex
+          styleMod.shaderStyleIndex,
+          1.0
         );
         handleInner.setTransitionPair(
           fromEdition.innerRingMaterial ?? fromEdition.primaryMaterial,
           toEdition.innerRingMaterial ?? toEdition.primaryMaterial,
           toEdition.evolutionEdgeColor,
           toEdition.impactColor,
-          styleMod.shaderStyleIndex
+          styleMod.shaderStyleIndex,
+          1.0
         );
-        // Start rewind at full current edition (wave = 1.0 -> 0.0)
-        handleA.uniforms.uWaveProgress.value = 1.0;
-        handleB.uniforms.uWaveProgress.value = 1.0;
-        handleInner.uniforms.uWaveProgress.value = 1.0;
         particleMat.color.set(fromEdition.evolutionEdgeColor);
         if (fromEdition.hasInnerSovereignRing || toEdition.hasInnerSovereignRing) {
           innerRingPivot.visible = true;
@@ -920,6 +943,7 @@ export function IntertwinedRingsScene({
         activeEdition: desiredEdition,
         sequenceCommand: desiredCmd,
         isCelebratingModalOpen: modalOpen,
+        onRevealReady: revealReadyCb,
         onSequenceComplete: completeCb,
       } = livePropsRef.current;
 
@@ -964,10 +988,16 @@ export function IntertwinedRingsScene({
         evoFrame = styleMod.evaluateFrame(tNorm);
         visualBlend = evoFrame.shaderWaveProgress;
 
-        // Fire synchronized subtle metallic resonance once at Phase 5 Impact
-        if (!impactSoundFired && tNorm >= 0.78) {
+        // Fire synchronized subtle metallic chime right at Phase 3 Transformation Impact (~3.0s)
+        if (!impactSoundFired && tNorm >= 0.42) {
           impactSoundFired = true;
           playTransformationImpactChime(toEdition.hasInnerSovereignRing);
+        }
+
+        // Synchronize seamless Celebration Reveal entrance as final settlement glides in (~90%)
+        if (!revealReadyFired && tNorm >= 0.9) {
+          revealReadyFired = true;
+          revealReadyCb?.(appliedCommandId, activeCommandKind ?? "evolve");
         }
 
         if (tNorm >= 1) {
@@ -991,17 +1021,17 @@ export function IntertwinedRingsScene({
         interactionState = "ambient";
       }
 
-      // Sync Shader Uniforms
+      // Sync Shader Uniforms & Continuously Interpolate ALL Physical Scalar Properties (Zero Frame-0 Snap!)
       const isSequencePlaying = activeStage !== "none";
       if (isSequencePlaying) {
         for (const h of [handleA, handleB, handleInner]) {
           h.uniforms.uWaveProgress.value = evoFrame.shaderWaveProgress;
           h.uniforms.uAwakening.value = evoFrame.awakeningEnergy;
           h.uniforms.uAccumulation.value = evoFrame.accumulationEnergy;
-          h.uniforms.uBreakdown.value = evoFrame.breakdownIntensity;
           h.uniforms.uMorphIntensity.value = evoFrame.morphIntensity;
           h.uniforms.uImpactPulse.value = evoFrame.impactPulse;
           h.uniforms.uRevealSweep.value = evoFrame.revealSweep;
+          h.syncScalarBlend(evoFrame.shaderWaveProgress);
         }
 
         // Sovereign 3rd inner ring emergence / retraction
@@ -1043,6 +1073,24 @@ export function IntertwinedRingsScene({
       handleB.uniforms.uTime.value = shaderTime;
       handleInner.uniforms.uTime.value = shaderTime;
 
+      // Smoothly track & decay cinematic offsets so returning to ambient poise never snaps
+      const cinTrackAlpha = 1 - Math.exp(-(isSequencePlaying ? 8.5 : 3.2) * dt);
+      smoothCinYaw +=
+        ((isSequencePlaying ? evoFrame.extraGroupYaw : 0) - smoothCinYaw) *
+        cinTrackAlpha;
+      smoothCinPitch +=
+        ((isSequencePlaying ? evoFrame.extraGroupPitch : 0) - smoothCinPitch) *
+        cinTrackAlpha;
+      smoothCinSpread +=
+        ((isSequencePlaying ? evoFrame.ringSeparationZ : 0) - smoothCinSpread) *
+        cinTrackAlpha;
+      smoothCinTilt +=
+        ((isSequencePlaying ? evoFrame.ringTiltDelta : 0) - smoothCinTilt) *
+        cinTrackAlpha;
+      smoothCamDolly +=
+        ((isSequencePlaying ? evoFrame.cameraDollyOffsetZ : 0) - smoothCamDolly) *
+        cinTrackAlpha;
+
       // Step 120Hz Collision-Safe Hollow-Ring Rigid-Body Physics
       const physOut = physics.step({
         dt,
@@ -1056,10 +1104,10 @@ export function IntertwinedRingsScene({
         motionScale,
         pointerX: pointerNdc.x,
         pointerY: pointerNdc.y,
-        cinematicGroupYaw: isSequencePlaying ? evoFrame.extraGroupYaw : 0,
-        cinematicGroupPitch: isSequencePlaying ? evoFrame.extraGroupPitch : 0,
-        cinematicRingSpreadZ: isSequencePlaying ? evoFrame.ringSeparationZ : 0,
-        cinematicRingTiltDelta: isSequencePlaying ? evoFrame.ringTiltDelta : 0,
+        cinematicGroupYaw: smoothCinYaw,
+        cinematicGroupPitch: smoothCinPitch,
+        cinematicRingSpreadZ: smoothCinSpread,
+        cinematicRingTiltDelta: smoothCinTilt,
       });
 
       sculptureGroup.quaternion.copy(physOut.groupQuaternion);
@@ -1093,7 +1141,7 @@ export function IntertwinedRingsScene({
           "position"
         ) as THREE.BufferAttribute;
         const arr = posAttr.array as Float32Array;
-        const spread = 0.16 + evoFrame.breakdownIntensity * 0.58;
+        const spread = 0.14 + evoFrame.morphIntensity * 0.44 + evoFrame.impactPulse * 0.22;
         const swirlSpeed = activeStage === "rewind" ? -1.4 : 1.85;
 
         for (let i = 0; i < particleData.count; i++) {
@@ -1146,27 +1194,32 @@ export function IntertwinedRingsScene({
         shockwaveMat.opacity = 0;
       }
 
-      // Controlled Cinematic Camera Shake (strictly isolated to camera layer, NEVER physics bodies!)
+      // Controlled Cinematic Noise-Based Camera Shake (strictly isolated to camera layer, NEVER physics bodies!)
       const targetCamZ =
         baseCameraZ +
-        (isSequencePlaying ? evoFrame.cameraDollyOffsetZ : 0) +
+        smoothCamDolly +
         Math.sin(ambientPhase * 0.55) * 0.1 * motionScale;
       camera.position.z += (targetCamZ - camera.position.z) * (1 - Math.exp(-5.0 * dt));
 
       if (
         isSequencePlaying &&
-        evoFrame.cameraShakeIntensity > 0.004 &&
+        evoFrame.cameraShakeIntensity > 0.003 &&
         !prefersCalmerMotion
       ) {
-        const amp = evoFrame.cameraShakeIntensity * 0.095;
-        camera.position.x =
-          (Math.sin(shaderTime * 58.0) * 0.65 + Math.cos(shaderTime * 83.0) * 0.35) *
-          amp;
-        camera.position.y =
-          (Math.cos(shaderTime * 64.0) * 0.65 + Math.sin(shaderTime * 91.0) * 0.35) *
-          amp;
+        // Smooth organic multi-octave harmonic noise (cinematic tremor, zero random frame snapping)
+        const amp = evoFrame.cameraShakeIntensity * 0.105;
+        const nx =
+          Math.sin(shaderTime * 29.0) * 0.52 +
+          Math.sin(shaderTime * 47.3 + 1.2) * 0.31 +
+          Math.cos(shaderTime * 71.1 + 2.4) * 0.17;
+        const ny =
+          Math.cos(shaderTime * 31.7 + 0.7) * 0.52 +
+          Math.sin(shaderTime * 53.9 + 2.1) * 0.31 +
+          Math.cos(shaderTime * 67.3 + 0.4) * 0.17;
+        camera.position.x = nx * amp;
+        camera.position.y = ny * amp;
       } else {
-        const settleAlpha = 1 - Math.exp(-10 * dt);
+        const settleAlpha = 1 - Math.exp(-7.5 * dt);
         camera.position.x *= 1 - settleAlpha;
         camera.position.y *= 1 - settleAlpha;
       }

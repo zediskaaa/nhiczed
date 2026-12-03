@@ -156,6 +156,39 @@ export function DevEditionStudio({
             Live Manila
           </button>
         </div>
+
+        {/* Quick Future Milestone Number Preview Links */}
+        <div className="pt-2.5 mt-1 border-t border-white/10">
+          <span className="block text-[10px] uppercase tracking-[0.18em] text-[#8B969C] mb-1.5">
+            Test Milestone Dates
+          </span>
+          <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+            <a
+              href="/?studio=1"
+              className="text-center py-1.5 rounded-md border border-white/10 hover:border-white/25 text-[#C6CDD2]"
+            >
+              Dec 2026 (14th)
+            </a>
+            <a
+              href="/?simulate=jan2027&studio=1"
+              className="text-center py-1.5 rounded-md border border-white/10 hover:border-white/25 text-[#C6CDD2]"
+            >
+              Jan 2027 (15th)
+            </a>
+            <a
+              href="/?simulate=feb2027&studio=1"
+              className="text-center py-1.5 rounded-md border border-white/10 hover:border-white/25 text-[#C6CDD2]"
+            >
+              Feb 2027 (16th)
+            </a>
+            <a
+              href="/?simulate=anniversary&studio=1"
+              className="text-center py-1.5 rounded-md border border-white/10 hover:border-white/25 text-[#C6CDD2]"
+            >
+              Oct 2027 (2nd Anniv)
+            </a>
+          </div>
+        </div>
       </div>
     </aside>
   );

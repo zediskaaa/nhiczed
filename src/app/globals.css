@@ -82,6 +82,23 @@
   }
 }
 
+@keyframes metallic-numeral-sweep {
+  0% {
+    transform: translateX(-140%);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.95;
+  }
+  82% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateX(140%);
+    opacity: 0;
+  }
+}
+
 .animate-digit-tick {
   animation: digit-glide-in 320ms var(--ease-smooth) forwards;
 }
@@ -90,9 +107,14 @@
   animation: scene-entrance 1100ms var(--ease-cinematic) both;
 }
 
+.animate-metallic-sweep {
+  animation: metallic-numeral-sweep 1150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-digit-tick,
-  .animate-scene-entrance {
+  .animate-scene-entrance,
+  .animate-metallic-sweep {
     animation: none !important;
   }
 }

@@ -334,13 +334,12 @@ export function MilestoneExperience() {
     startFullCelebrationReplay,
   ]);
 
-  const handleSequenceComplete = useCallback(
+  const handleRevealReady = useCallback(
     (_commandId: number, kind: SculptureSequenceCommand["kind"]) => {
       if (kind !== "replay-full") return;
-      setIsReplaySequenceRunning(false);
 
-      // If celebration availability expired at midnight during the replay, gracefully conclude
-      // without opening the expired celebration modal while keeping the current evolved edition intact.
+      // Seamlessly fold the Celebration Modal & 13->14 Milestone Reveal directly into
+      // the final settlement sweep of the evolution sequence (no abrupt jump cut).
       if (!isCelebrateUnlockedRef.current) {
         activeReplayMilestoneRef.current = null;
         return;
@@ -357,6 +356,14 @@ export function MilestoneExperience() {
       setIsModalOpen(true);
     },
     [snapshot.milestone]
+  );
+
+  const handleSequenceComplete = useCallback(
+    (_commandId: number, kind: SculptureSequenceCommand["kind"]) => {
+      if (kind !== "replay-full") return;
+      setIsReplaySequenceRunning(false);
+    },
+    []
   );
 
   const handleCloseCelebration = useCallback(() => {
@@ -459,6 +466,7 @@ export function MilestoneExperience() {
         activeEdition={effectiveActiveEdition}
         sequenceCommand={sequenceCommand}
         isCelebratingModalOpen={isModalOpen}
+        onRevealReady={handleRevealReady}
         onSequenceComplete={handleSequenceComplete}
       />
 
@@ -519,10 +527,11 @@ export function MilestoneExperience() {
         />
       ) : null}
 
-      {/* Modular Celebration Experience (Celebrate Again inside triggers the full rewind + evolution replay!) */}
+      {/* Modular Celebration Experience synchronized dynamically to the active 3D sculpture edition */}
       <CelebrationModal
         isOpen={isModalOpen}
         milestone={modalMilestone}
+        activeEdition={effectiveActiveEdition}
         remainingCountdown={modalCountdown}
         isConcludingGracefully={isConcludingGracefully}
         replayCount={replayCount}

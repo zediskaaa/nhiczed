@@ -555,9 +555,15 @@ export class InterlockedSculpturePhysics {
     this.smoothPointerX += (desiredPtrX - this.smoothPointerX) * ptrAlpha;
     this.smoothPointerY += (desiredPtrY - this.smoothPointerY) * ptrAlpha;
 
-    // Smoothly blend ambient authority out while grabbing/evolving, back in gradually on release
+    // Smoothly blend ambient authority out while grabbing/evolving, and glide back like silk on return
     const targetAmbientBlend = isUserHolding || isCinematic ? 0 : 1;
-    const blendRate = isUserHolding ? 6.5 : isCinematic ? 5.0 : 1.4;
+    const blendRate = isUserHolding
+      ? 6.5
+      : isCinematic
+        ? 3.8
+        : state === "returning-to-ambient"
+          ? 0.95
+          : 1.25;
     this.ambientBlend +=
       (targetAmbientBlend - this.ambientBlend) * (1 - Math.exp(-blendRate * dt));
 
@@ -634,8 +640,14 @@ export class InterlockedSculpturePhysics {
     this.eulerTmp.set(totalPitch, totalYaw, ambRoll, "YXZ");
     this.targetGroupQuat.setFromEuler(this.eulerTmp);
 
-    // Critically-damped quaternion SLERP (firm and weighty while dragging, silky in ambient)
-    const slerpStiffness = isUserHolding ? 18.0 : isCinematic ? 11.0 : 8.5;
+    // Critically-damped quaternion SLERP (firm while dragging, silky smooth returning to resting poise)
+    const slerpStiffness = isUserHolding
+      ? 18.0
+      : state === "returning-to-ambient"
+        ? 4.6
+        : isCinematic
+          ? 9.5
+          : 7.2;
     this.currentGroupQuat.slerp(
       this.targetGroupQuat,
       1 - Math.exp(-slerpStiffness * dt)

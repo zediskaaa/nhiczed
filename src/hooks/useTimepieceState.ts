@@ -66,10 +66,24 @@ function resolveSimulationOffsetMs(
       break;
     case "anniversary":
       targetEpochMs = zonedWallClockToEpochMs(
-        { year: 2026, month: 10, day: 3, hour: 0, minute: 0, second: 0 },
+        { year: 2027, month: 10, day: 3, hour: 0, minute: 0, second: 0 },
         config.timezone
       );
-      label = "Simulated: October 3 Anniversary Day (12:00 AM)";
+      label = "Simulated: October 3, 2027 · 2nd Anniversary";
+      break;
+    case "jan2027":
+      targetEpochMs = zonedWallClockToEpochMs(
+        { year: 2027, month: 1, day: 3, hour: 10, minute: 0, second: 0 },
+        config.timezone
+      );
+      label = "Simulated: January 3, 2027 · 15th Monthsary";
+      break;
+    case "feb2027":
+      targetEpochMs = zonedWallClockToEpochMs(
+        { year: 2027, month: 2, day: 3, hour: 10, minute: 0, second: 0 },
+        config.timezone
+      );
+      label = "Simulated: February 3, 2027 · 16th Monthsary";
       break;
     case "pre-end":
       targetEpochMs = zonedWallClockToEpochMs(

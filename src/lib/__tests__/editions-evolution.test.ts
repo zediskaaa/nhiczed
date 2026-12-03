@@ -89,30 +89,40 @@ describe("Extensible 64-Edition Catalog & 6-Phase Evolution System", () => {
     ).toBeGreaterThanOrEqual(16);
   });
 
-  it("progresses cleanly through all 6 phases across all 15 unique evolution styles and supports reverse rewind", () => {
+  it("progresses cleanly through pre-evolution shake, impact, continuous wave, zero-snap settlement, and reverse rewind across all 15 styles", () => {
     const modules = Object.values(EVOLUTION_STYLE_MODULES);
     expect(modules.length).toBe(15);
 
     for (const mod of modules) {
-      const p1 = mod.evaluateFrame(0.08);
-      const p2 = mod.evaluateFrame(0.24);
+      const p1 = mod.evaluateFrame(0.1);
+      const p2 = mod.evaluateFrame(0.36);
       const p3 = mod.evaluateFrame(0.44);
       const p4 = mod.evaluateFrame(0.66);
-      const p5 = mod.evaluateFrame(0.82);
-      const p6 = mod.evaluateFrame(0.94);
+      const p5 = mod.evaluateFrame(0.92);
       const done = mod.evaluateFrame(1.0);
 
       expect(p1.phase).toBe("awakening");
+      // Pre-evolution progressive camera shake builds BEFORE material wave
       expect(p2.phase).toBe("energy-accumulation");
-      expect(p3.phase).toBe("material-breakdown");
-      expect(p4.phase).toBe("evolution-reconstruction");
-      expect(p5.phase).toBe("transformation-impact");
-      expect(p5.impactPulse).toBeGreaterThan(0);
-      expect(p5.shockwaveProgress).toBeGreaterThanOrEqual(0);
-      expect(p6.phase).toBe("final-reveal");
+      expect(p2.cameraShakeIntensity).toBeGreaterThan(0.05);
+      expect(p2.shaderWaveProgress).toBe(0);
 
+      // Controlled transformation impact peaks and ignites continuous wave
+      expect(p3.phase).toBe("transformation-impact");
+      expect(p3.impactPulse).toBeGreaterThan(0);
+      expect(p3.shockwaveProgress).toBeGreaterThanOrEqual(0);
+
+      // Continuous surface propagation
+      expect(p4.phase).toBe("continuous-evolution");
+      expect(p4.shaderWaveProgress).toBeGreaterThan(0.2);
+      expect(p4.shaderWaveProgress).toBeLessThan(0.95);
+
+      // Final settlement & smooth zero-snap return to resting poise
+      expect(p5.phase).toBe("final-settlement");
       expect(done.shaderWaveProgress).toBeCloseTo(1, 5);
       expect(done.ringSeparationZ).toBeCloseTo(0, 5);
+      expect(done.extraGroupYaw).toBeCloseTo(0, 5);
+      expect(done.cameraShakeIntensity).toBe(0);
     }
 
     // Verify Reverse-Evolution Rewind smoothly restores wave=0 for Celebrate Again

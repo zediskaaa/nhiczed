@@ -23,17 +23,31 @@ export interface MilestoneIdentity {
   month: number;
   day: number;
   monthName: string;
-  /** Ordinal count (years for anniversary, months for monthsary) when relationshipStartYear is configured; null otherwise. */
+  /** Uppercase ceremonial date label, e.g. "DECEMBER 3, 2026". */
+  formattedDateUpper: string;
+  /** Exact completed calendar months since relationship start date (e.g. 14 on Dec 3, 2026). */
+  completedMonths: number | null;
+  /** Exact completed relationship years (e.g. 1 on Dec 3, 2026; 2 on Oct 3, 2027). */
+  completedYears: number | null;
+  /** Remaining calendar months after completed years (e.g. 2 on Dec 3, 2026; 0 on Oct 3, 2027). */
+  remainingMonthsAfterYears: number | null;
+  /** Ordinal count (years for anniversary, months for monthsary) when start year is configured; null otherwise. */
   ordinalCount: number | null;
-  /** Formatted ordinal string such as "2nd" or "26th" when available; null otherwise. */
+  /** Preceding milestone count for cinematic reveal transition (e.g. 13 -> 14 or 1 -> 2). */
+  previousOrdinalCount: number | null;
+  /** Ordinal suffix only ("st", "nd", "rd", "th") when available; null otherwise. */
+  ordinalSuffix: string | null;
+  /** Formatted ordinal string such as "14th" or "2nd" when available; null otherwise. */
   ordinalLabel: string | null;
+  /** Clean duration string, e.g. "1 Year · 2 Months" or "2 Years Together". */
+  durationDisplayLabel: string | null;
   /** Primary ceremonial headline for Celebration Day Mode, e.g. "ANNIVERSARY DAY" or "MONTHSARY DAY". */
   celebrationHeadline: string;
-  /** Refined designation subtitle, e.g. "Annual Anniversary · October 3, 2026" or "2nd Annual Anniversary · October 3, 2026". */
+  /** Refined designation subtitle, e.g. "14th Monthsary · December 3, 2026". */
   designationLabel: string;
   /** Upcoming target label used during Normal Countdown Mode. */
   upcomingTargetLabel: string;
-  /** Formatted expiration label, e.g. "October 4 · 12:00 AM PHT". */
+  /** Formatted expiration label, e.g. "December 4 · 12:00 AM". */
   expirationSummary: string;
 }
 
@@ -228,21 +242,46 @@ export function zonedWallClockToEpochMs(
   return utcNominal - secondOffsetMs;
 }
 
-export function formatOrdinal(n: number): string {
-  const mod100 = n % 100;
+export function getOrdinalSuffix(n: number): string {
+  const abs = Math.abs(Math.floor(n));
+  const mod100 = abs % 100;
   if (mod100 >= 11 && mod100 <= 13) {
-    return `${n}th`;
+    return "th";
   }
-  switch (n % 10) {
+  switch (abs % 10) {
     case 1:
-      return `${n}st`;
+      return "st";
     case 2:
-      return `${n}nd`;
+      return "nd";
     case 3:
-      return `${n}rd`;
+      return "rd";
     default:
-      return `${n}th`;
+      return "th";
   }
+}
+
+export function formatOrdinal(n: number): string {
+  return `${n}${getOrdinalSuffix(n)}`;
+}
+
+export function formatRelationshipDuration(
+  completedYears: number,
+  remainingMonths: number,
+  isAnniversary: boolean
+): string {
+  const yearWord = completedYears === 1 ? "Year" : "Years";
+  const monthWord = remainingMonths === 1 ? "Month" : "Months";
+
+  if (isAnniversary && completedYears > 0 && remainingMonths === 0) {
+    return `${completedYears} ${yearWord} Together`;
+  }
+  if (completedYears > 0 && remainingMonths > 0) {
+    return `${completedYears} ${yearWord} · ${remainingMonths} ${monthWord}`;
+  }
+  if (completedYears > 0) {
+    return `${completedYears} ${yearWord} Together`;
+  }
+  return `${remainingMonths} ${monthWord} Together`;
 }
 
 function pad2(value: number): string {
@@ -281,24 +320,46 @@ export function resolveMilestoneIdentity(
   const monthName = MONTH_NAMES[month - 1] ?? "Month";
   const expirationMonthName = MONTH_NAMES[expirationZoned.month - 1] ?? monthName;
   const key = `${year}-${pad2(month)}`;
+  const formattedDateUpper = `${monthName.toUpperCase()} ${config.milestoneDay}, ${year}`;
 
+  let completedMonths: number | null = null;
+  let completedYears: number | null = null;
+  let remainingMonthsAfterYears: number | null = null;
   let ordinalCount: number | null = null;
+  let previousOrdinalCount: number | null = null;
+  let durationDisplayLabel: string | null = null;
+
   if (config.relationshipStartYear !== null) {
-    if (isAnniversary) {
-      const yearsElapsed = year - config.relationshipStartYear;
-      if (yearsElapsed > 0) {
-        ordinalCount = yearsElapsed;
+    // Exact completed calendar months from (startYear, anniversaryMonth, milestoneDay)
+    const elapsedCalendarMonths =
+      (year - config.relationshipStartYear) * 12 +
+      (month - config.anniversaryMonth);
+
+    if (elapsedCalendarMonths > 0) {
+      completedMonths = elapsedCalendarMonths;
+      completedYears = Math.floor(elapsedCalendarMonths / 12);
+      remainingMonthsAfterYears = elapsedCalendarMonths % 12;
+
+      if (isAnniversary) {
+        ordinalCount = completedYears > 0 ? completedYears : null;
+      } else {
+        ordinalCount = completedMonths;
       }
-    } else {
-      const monthsElapsed =
-        (year - config.relationshipStartYear) * 12 +
-        (month - config.anniversaryMonth);
-      if (monthsElapsed > 0) {
-        ordinalCount = monthsElapsed;
+
+      if (ordinalCount !== null) {
+        previousOrdinalCount = Math.max(0, ordinalCount - 1);
       }
+
+      durationDisplayLabel = formatRelationshipDuration(
+        completedYears,
+        remainingMonthsAfterYears,
+        isAnniversary
+      );
     }
   }
 
+  const ordinalSuffix =
+    ordinalCount !== null ? getOrdinalSuffix(ordinalCount) : null;
   const ordinalLabel =
     ordinalCount !== null ? formatOrdinal(ordinalCount) : null;
 
@@ -335,8 +396,15 @@ export function resolveMilestoneIdentity(
     month,
     day: config.milestoneDay,
     monthName,
+    formattedDateUpper,
+    completedMonths,
+    completedYears,
+    remainingMonthsAfterYears,
     ordinalCount,
+    previousOrdinalCount,
+    ordinalSuffix,
     ordinalLabel,
+    durationDisplayLabel,
     celebrationHeadline,
     designationLabel,
     upcomingTargetLabel,

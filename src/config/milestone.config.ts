@@ -51,9 +51,13 @@ function parseConfiguredStartYear(raw: string | undefined): number | null {
 
 export const MILESTONE_CONFIG: MilestoneSiteConfig = {
   brandCrest: "NHIC & ZED",
-  relationshipStartYear: parseConfiguredStartYear(
-    process.env.NEXT_PUBLIC_RELATIONSHIP_START_YEAR
-  ),
+  /**
+   * Official relationship start date: October 3, 2025 (Asia/Manila).
+   * Still overridable via NEXT_PUBLIC_RELATIONSHIP_START_YEAR if needed.
+   */
+  relationshipStartYear:
+    parseConfiguredStartYear(process.env.NEXT_PUBLIC_RELATIONSHIP_START_YEAR) ??
+    2025,
   anniversaryMonth: 10, // October 3 — Annual Anniversary Priority
   milestoneDay: 3, // Every 3rd day of the month
   timezone: "Asia/Manila",

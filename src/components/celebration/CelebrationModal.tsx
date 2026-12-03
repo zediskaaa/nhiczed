@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { resolveCelebrationModule } from "@/celebrations/registry";
+import { deriveCelebrationTheme } from "@/editions/theme-bridge";
+import type { SculptureEdition } from "@/editions/types";
 import type {
   BrokenDownDuration,
   MilestoneIdentity,
@@ -10,6 +12,7 @@ import type {
 interface CelebrationModalProps {
   isOpen: boolean;
   milestone: MilestoneIdentity;
+  activeEdition: SculptureEdition;
   remainingCountdown: BrokenDownDuration;
   isConcludingGracefully: boolean;
   replayCount: number;
@@ -20,9 +23,12 @@ interface CelebrationModalProps {
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+const EXIT_TRANSITION_MS = 460;
+
 export function CelebrationModal({
   isOpen,
   milestone,
+  activeEdition,
   remainingCountdown,
   isConcludingGracefully,
   replayCount,
@@ -30,14 +36,41 @@ export function CelebrationModal({
   onClose,
 }: CelebrationModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const [shouldRender, setShouldRender] = useState(isOpen);
+  const [isPresented, setIsPresented] = useState(false);
 
+  const theme = useMemo(
+    () => deriveCelebrationTheme(activeEdition),
+    [activeEdition]
+  );
+
+  // Smooth spatial mount/unmount lifecycle so both entrance and exit glide cleanly
+  useEffect(() => {
+    if (isOpen) {
+      setShouldRender(true);
+      const frame = requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setIsPresented(true);
+        });
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+
+    setIsPresented(false);
+    const exitTimer = setTimeout(() => {
+      setShouldRender(false);
+    }, EXIT_TRANSITION_MS);
+    return () => clearTimeout(exitTimer);
+  }, [isOpen]);
+
+  // Accessible focus management & Escape handling while open
   useEffect(() => {
     if (!isOpen) return;
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    const focusTimer = requestAnimationFrame(() => {
+    const focusTimer = setTimeout(() => {
       const container = dialogRef.current;
       if (!container) return;
       const focusables =
@@ -47,7 +80,7 @@ export function CelebrationModal({
       } else {
         container.focus();
       }
-    });
+    }, 120);
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -83,47 +116,76 @@ export function CelebrationModal({
 
     document.addEventListener("keydown", handleKeyDown);
     return () => {
-      cancelAnimationFrame(focusTimer);
+      clearTimeout(focusTimer);
       document.body.style.overflow = previousOverflow;
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const resolvedModule = resolveCelebrationModule(milestone);
   const ActiveCelebrationComponent = resolvedModule.Component;
 
+  const showSurface = isPresented && !isConcludingGracefully;
+
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center p-5 sm:p-8 overflow-y-auto transition-opacity duration-700 ${
-        isConcludingGracefully
-          ? "opacity-0 duration-[2200ms] delay-700"
-          : "opacity-100"
-      }`}
+      className="fixed inset-0 z-50 flex items-center justify-center p-5 sm:p-8 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label={milestone.celebrationHeadline}
     >
-      {/* Translucent smoked-glass backdrop preserving depth of the 3D scene behind */}
+      {/* Translucent darkened veil preserving visibility of the animated 3D sculpture behind */}
       <div
-        className="fixed inset-0 backdrop-blur-2xl transition-opacity duration-700"
-        style={{ backgroundColor: "var(--surface-scrim)" }}
         onClick={onClose}
         aria-hidden="true"
+        className="fixed inset-0 transition-all duration-[520ms]"
+        style={{
+          transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+          backgroundColor: showSurface
+            ? "rgba(6, 8, 10, 0.56)"
+            : "rgba(6, 8, 10, 0)",
+          backdropFilter: showSurface ? "blur(10px)" : "blur(0px)",
+          WebkitBackdropFilter: showSurface ? "blur(10px)" : "blur(0px)",
+        }}
       />
 
+      {/* Dynamically Material-Synchronized Translucent Sculpture Reveal Surface */}
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className={`relative z-10 w-full max-w-lg my-auto rounded-[28px] border border-[var(--border-subtle)] bg-[var(--surface-elevated)] backdrop-blur-2xl text-[var(--text-primary)] shadow-[0_32px_96px_rgba(0,0,0,0.75)] outline-none transition-all duration-700 ${
-          isConcludingGracefully
-            ? "scale-[0.97] opacity-75"
-            : "scale-100 opacity-100"
-        }`}
+        className="relative z-10 w-full max-w-[440px] my-auto rounded-[30px] overflow-hidden outline-none transition-all duration-[640ms]"
+        style={{
+          transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)",
+          background: theme.glassSurfaceBg,
+          border: `1px solid ${theme.borderColor}`,
+          boxShadow: theme.layeredShadow,
+          backdropFilter: "blur(24px) saturate(125%)",
+          WebkitBackdropFilter: "blur(24px) saturate(125%)",
+          opacity: showSurface ? 1 : 0,
+          transform: showSurface
+            ? "translateY(0px) scale(1)"
+            : "translateY(18px) scale(0.985)",
+        }}
       >
+        {/* Directional Top Rim Glass Refraction Glint */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-px"
+          style={{ background: theme.rimHighlightGradient }}
+        />
+
+        {/* Restrained Ambient Edition Halo Behind Miniature Sculpture & Numeral */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{ background: theme.ambientHaloRadial }}
+        />
+
         <ActiveCelebrationComponent
           milestone={milestone}
+          activeEdition={activeEdition}
           remainingCountdown={remainingCountdown}
           isConcludingGracefully={isConcludingGracefully}
           replayCount={replayCount}

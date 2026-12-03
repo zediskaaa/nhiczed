@@ -102,41 +102,63 @@ describe("Manila Milestone Horological Countdown Engine", () => {
     expect(state.milestone.kind).toBe("monthsary");
   });
 
-  it("computes ordinal years and months when relationshipStartYear is configured, and omits ordinals when null", () => {
-    const oct3_2026 = zonedWallClockToEpochMs(
-      { year: 2026, month: 10, day: 3, hour: 9, minute: 0, second: 0 },
+  it("dynamically calculates exact completed calendar months and years from October 3, 2025 in Asia/Manila", () => {
+    const dec3_2026 = zonedWallClockToEpochMs(
+      { year: 2026, month: 12, day: 3, hour: 12, minute: 0, second: 0 },
       "Asia/Manila"
     );
-    const dec3_2026 = zonedWallClockToEpochMs(
-      { year: 2026, month: 12, day: 3, hour: 9, minute: 0, second: 0 },
+    const jan3_2027 = zonedWallClockToEpochMs(
+      { year: 2027, month: 1, day: 3, hour: 12, minute: 0, second: 0 },
+      "Asia/Manila"
+    );
+    const feb3_2027 = zonedWallClockToEpochMs(
+      { year: 2027, month: 2, day: 3, hour: 12, minute: 0, second: 0 },
+      "Asia/Manila"
+    );
+    const oct3_2027 = zonedWallClockToEpochMs(
+      { year: 2027, month: 10, day: 3, hour: 12, minute: 0, second: 0 },
       "Asia/Manila"
     );
 
-    // Default null start year
-    const unnumberedAnniv = evaluateTimepieceState(oct3_2026, {
+    // December 3, 2026 -> 14th Monthsary, 1 Year · 2 Months (previous: 13)
+    const dec = evaluateTimepieceState(dec3_2026);
+    expect(dec.milestone.completedMonths).toBe(14);
+    expect(dec.milestone.completedYears).toBe(1);
+    expect(dec.milestone.remainingMonthsAfterYears).toBe(2);
+    expect(dec.milestone.ordinalCount).toBe(14);
+    expect(dec.milestone.previousOrdinalCount).toBe(13);
+    expect(dec.milestone.ordinalLabel).toBe("14th");
+    expect(dec.milestone.ordinalSuffix).toBe("th");
+    expect(dec.milestone.formattedDateUpper).toBe("DECEMBER 3, 2026");
+    expect(dec.milestone.durationDisplayLabel).toBe("1 Year · 2 Months");
+
+    // January 3, 2027 -> 15th Monthsary, 1 Year · 3 Months
+    const jan = evaluateTimepieceState(jan3_2027);
+    expect(jan.milestone.ordinalLabel).toBe("15th");
+    expect(jan.milestone.previousOrdinalCount).toBe(14);
+    expect(jan.milestone.durationDisplayLabel).toBe("1 Year · 3 Months");
+
+    // February 3, 2027 -> 16th Monthsary, 1 Year · 4 Months
+    const feb = evaluateTimepieceState(feb3_2027);
+    expect(feb.milestone.ordinalLabel).toBe("16th");
+    expect(feb.milestone.durationDisplayLabel).toBe("1 Year · 4 Months");
+
+    // October 3, 2027 -> 2nd Anniversary, 2 Years Together (previous: 1)
+    const oct = evaluateTimepieceState(oct3_2027);
+    expect(oct.milestone.kind).toBe("anniversary");
+    expect(oct.milestone.ordinalCount).toBe(2);
+    expect(oct.milestone.previousOrdinalCount).toBe(1);
+    expect(oct.milestone.ordinalLabel).toBe("2nd");
+    expect(oct.milestone.ordinalSuffix).toBe("nd");
+    expect(oct.milestone.formattedDateUpper).toBe("OCTOBER 3, 2027");
+    expect(oct.milestone.durationDisplayLabel).toBe("2 Years Together");
+
+    // Explicit null start year still gracefully omits ordinals
+    const unnumberedAnniv = evaluateTimepieceState(oct3_2027, {
       ...MILESTONE_CONFIG,
       relationshipStartYear: null,
     });
     expect(unnumberedAnniv.milestone.ordinalCount).toBeNull();
-    expect(unnumberedAnniv.milestone.designationLabel).toBe(
-      "Annual Anniversary · October 3, 2026"
-    );
-
-    // Configured start year: 2024
-    const withStartYear: MilestoneSiteConfig = {
-      ...MILESTONE_CONFIG,
-      relationshipStartYear: 2024,
-    };
-    const numberedAnniv = evaluateTimepieceState(oct3_2026, withStartYear);
-    expect(numberedAnniv.milestone.ordinalLabel).toBe("2nd");
-    expect(numberedAnniv.milestone.designationLabel).toBe(
-      "2nd Annual Anniversary · October 3, 2026"
-    );
-
-    const numberedMonthsary = evaluateTimepieceState(dec3_2026, withStartYear);
-    expect(numberedMonthsary.milestone.ordinalLabel).toBe("26th");
-    expect(numberedMonthsary.milestone.designationLabel).toBe(
-      "26th Monthsary · December 3, 2026"
-    );
+    expect(unnumberedAnniv.milestone.durationDisplayLabel).toBeNull();
   });
 });
