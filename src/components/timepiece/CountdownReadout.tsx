@@ -47,17 +47,24 @@ export function CountdownReadout({
 }: CountdownReadoutProps) {
   const isCelebration = mode === "celebration";
 
-  const heading = isCelebration
-    ? milestone.kind === "anniversary"
-      ? "ANNIVERSARY DAY"
-      : "MONTHSARY DAY"
-    : milestone.kind === "anniversary"
-      ? "NEXT ANNIVERSARY"
-      : "NEXT MONTHSARY";
+  const kindUpper = milestone.kind === "anniversary" ? "ANNIVERSARY" : "MONTHSARY";
+  const milestoneTitle = milestone.ordinalLabel
+    ? `${milestone.ordinalLabel.toUpperCase()} ${kindUpper}`
+    : isCelebration
+      ? `${kindUpper} DAY`
+      : `NEXT ${kindUpper}`;
+  const phaseCue = isCelebration ? "ENDS IN" : "IN";
+
+  const srKind = milestone.kind === "anniversary" ? "Anniversary" : "Monthsary";
+  const srTitle = milestone.ordinalLabel
+    ? `${milestone.ordinalLabel} ${srKind}`
+    : isCelebration
+      ? `${srKind} Day`
+      : `Next ${srKind}`;
 
   const srSummary = isCelebration
-    ? `${heading}: ${countdown.hours} hours, ${countdown.minutes} minutes, ${countdown.seconds} seconds remaining.`
-    : `${heading}: ${countdown.days} days, ${countdown.hours} hours, ${countdown.minutes} minutes, ${countdown.seconds} seconds remaining.`;
+    ? `${srTitle} ends in ${countdown.hours} hours, ${countdown.minutes} minutes, ${countdown.seconds} seconds.`
+    : `${srTitle} in ${countdown.days} days, ${countdown.hours} hours, ${countdown.minutes} minutes, ${countdown.seconds} seconds.`;
 
   return (
     <div
@@ -68,17 +75,18 @@ export function CountdownReadout({
     >
       {/* Subtle atmospheric contrast veil behind floating typography (dissolves out cleanly in cinematic state) */}
       <div
-        className="pointer-events-none absolute -inset-x-12 -inset-y-8 rounded-full blur-2xl transition-opacity duration-500"
+        className="pointer-events-none absolute -inset-x-16 -inset-y-11 rounded-full blur-2xl transition-opacity duration-500"
         style={{
-          opacity: isHidden ? 0 : 0.7,
+          opacity: isHidden ? 0 : "var(--countdown-veil-opacity)",
           background: "var(--countdown-veil-bg)",
         }}
         aria-hidden="true"
       />
 
-      {/* Staggered Layer 1: Milestone Heading (Unmasks first in Phase 4 Interface Reveal) */}
+      {/* Staggered Layer 1: Crystal-Clear Milestone Heading (Unmasks first in Phase 4 Interface Reveal) */}
       <p
-        className="relative text-[11px] sm:text-[13px] font-normal uppercase tracking-[0.34em] text-[var(--text-secondary)] will-change-[opacity,transform,filter]"
+        suppressHydrationWarning
+        className="relative inline-flex flex-wrap items-center justify-center gap-x-[0.55em] text-[10.5px] sm:text-[13px] uppercase tracking-[0.24em] sm:tracking-[0.34em] text-[var(--text-secondary)] will-change-[opacity,transform,filter]"
         style={{
           transitionProperty: "opacity, transform, filter",
           transitionDuration: isHidden ? "360ms" : "680ms",
@@ -87,9 +95,15 @@ export function CountdownReadout({
           opacity: isHidden ? 0 : 1,
           transform: isHidden ? "translateY(10px)" : "translateY(0px)",
           filter: isHidden ? "blur(6px)" : "blur(0px)",
+          textShadow: "var(--countdown-label-shadow)",
         }}
       >
-        {heading}
+        <span className="font-medium text-[var(--text-primary)]" suppressHydrationWarning>
+          {milestoneTitle}
+        </span>
+        <span className="font-normal text-[var(--text-secondary)]" suppressHydrationWarning>
+          {phaseCue}
+        </span>
       </p>
 
       {/* Staggered Layer 2: Prominent Floating Countdown (Second in Phase 4 cascade) */}
@@ -155,7 +169,7 @@ export function CountdownReadout({
 
       {/* Staggered Layer 3: Minimal Unit Indicators (Third in Phase 4 cascade) */}
       <p
-        className="relative mt-4 sm:mt-5 text-[10px] sm:text-[11px] font-normal uppercase tracking-[0.3em] text-[var(--text-muted)] will-change-[opacity,transform,filter]"
+        className="relative mt-4 sm:mt-5 text-[10px] sm:text-[11px] font-medium uppercase tracking-[0.3em] text-[var(--text-secondary)] will-change-[opacity,transform,filter]"
         style={{
           transitionProperty: "opacity, transform, filter",
           transitionDuration: isHidden ? "340ms" : "680ms",
@@ -164,6 +178,7 @@ export function CountdownReadout({
           opacity: isHidden ? 0 : 1,
           transform: isHidden ? "translateY(8px)" : "translateY(0px)",
           filter: isHidden ? "blur(5px)" : "blur(0px)",
+          textShadow: "var(--countdown-label-shadow)",
         }}
         aria-hidden="true"
       >

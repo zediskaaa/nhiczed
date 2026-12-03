@@ -121,7 +121,10 @@ export function GuessResultBadge({
         transform: isVisible ? "translateY(0px)" : "translateY(7px)",
       }}
     >
-      <p className="text-[12px] font-light tracking-[0.12em] text-[#9BA6AE]">
+      <p
+        className="text-[12px] font-light tracking-[0.12em]"
+        style={{ color: theme.mutedColor }}
+      >
         {GUESS_COLOR_CONFIG.copy.incorrectAck}
       </p>
 
@@ -138,7 +141,8 @@ export function GuessResultBadge({
           </span>
           <span
             aria-hidden="true"
-            className="w-2.5 h-px bg-[#8B969C]/45"
+            className="w-2.5 h-px opacity-50"
+            style={{ backgroundColor: theme.mutedColor }}
           />
           <span
             title={`Revealed: ${actualSwatch.shortLabel}`}

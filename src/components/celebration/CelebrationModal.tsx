@@ -45,8 +45,8 @@ export function CelebrationModal({
   const [isPresented, setIsPresented] = useState(false);
 
   const theme = useMemo(
-    () => deriveCelebrationTheme(activeEdition),
-    [activeEdition]
+    () => deriveCelebrationTheme(activeEdition, uiTheme),
+    [activeEdition, uiTheme]
   );
 
   // Smooth spatial mount/unmount lifecycle so both entrance and exit glide cleanly
@@ -193,6 +193,7 @@ export function CelebrationModal({
         />
 
         <ActiveCelebrationComponent
+          uiTheme={uiTheme}
           milestone={milestone}
           activeEdition={activeEdition}
           guessRecord={guessRecord}

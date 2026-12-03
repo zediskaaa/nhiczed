@@ -8,6 +8,7 @@ import { MilestoneNumberReveal } from "@/components/celebration/MilestoneNumberR
 import { deriveCelebrationTheme } from "@/editions/theme-bridge";
 
 export function MonthsaryCelebration({
+  uiTheme = "dark",
   milestone,
   activeEdition,
   guessRecord = null,
@@ -17,8 +18,8 @@ export function MonthsaryCelebration({
   onClose,
 }: CelebrationExperienceProps) {
   const theme = useMemo(
-    () => deriveCelebrationTheme(activeEdition),
-    [activeEdition]
+    () => deriveCelebrationTheme(activeEdition, uiTheme),
+    [activeEdition, uiTheme]
   );
 
   const [stepStage, setStepStage] = useState(0);
@@ -58,7 +59,7 @@ export function MonthsaryCelebration({
         aria-label="Close"
         className="absolute top-4 right-4 inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full transition-all duration-300 cursor-pointer"
         style={{
-          color: isCloseHovered ? theme.accentBrightHex : "var(--text-muted)",
+          color: isCloseHovered ? theme.closeHoverColor : theme.closeColor,
           backgroundColor: isCloseHovered ? theme.closeHoverBg : "transparent",
           border: `1px solid ${isCloseHovered ? theme.borderColor : "transparent"}`,
         }}
@@ -102,8 +103,9 @@ export function MonthsaryCelebration({
 
       {/* Minimal Heading */}
       <h2
-        className="mt-2 text-[22px] sm:text-[26px] font-extralight tracking-[0.04em] text-[#F0F2F4] transition-all duration-700"
+        className="mt-2 text-[22px] sm:text-[26px] font-extralight tracking-[0.04em] transition-all duration-700"
         style={{
+          color: theme.headingColor,
           transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)",
           opacity: stepStage >= 2 ? 1 : 0,
           transform: stepStage >= 2 ? "translateY(0)" : "translateY(8px)",
@@ -127,7 +129,10 @@ export function MonthsaryCelebration({
             className="w-11 h-px mb-3.5"
             style={{ background: theme.dividerGradient }}
           />
-          <p className="text-[13px] font-light tracking-[0.18em] uppercase text-[#C6CDD2]">
+          <p
+            className="text-[13px] font-light tracking-[0.18em] uppercase"
+            style={{ color: theme.subtitleColor }}
+          >
             {isConcludingGracefully
               ? "Midnight Arrived"
               : milestone.durationDisplayLabel}
@@ -161,8 +166,9 @@ export function MonthsaryCelebration({
             onClick={onReplay}
             onMouseEnter={() => setIsButtonHovered(true)}
             onMouseLeave={() => setIsButtonHovered(false)}
-            className="inline-flex items-center justify-center min-w-[206px] h-[48px] px-8 rounded-full text-[14px] font-light tracking-[0.04em] text-[#F0F2F4] active:scale-[0.985] transition-all duration-400 cursor-pointer"
+            className="inline-flex items-center justify-center min-w-[206px] h-[48px] px-8 rounded-full text-[14px] font-light tracking-[0.04em] active:scale-[0.985] transition-all duration-400 cursor-pointer"
             style={{
+              color: theme.buttonTextColor,
               background: isButtonHovered ? theme.buttonHoverBg : theme.buttonBg,
               border: `1px solid ${isButtonHovered ? theme.buttonHoverBorder : theme.buttonBorder}`,
               boxShadow: isButtonHovered ? theme.buttonGlow : "none",

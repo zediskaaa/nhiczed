@@ -8,6 +8,8 @@ import type {
 } from "@/lib/timepiece-engine";
 
 export interface CelebrationExperienceProps {
+  /** Active UI appearance mode ("dark" obsidian or "light" alabaster porcelain). */
+  uiTheme?: "dark" | "light";
   /** Resolved milestone metadata (Monthsary or October 3 Annual Anniversary). */
   milestone: MilestoneIdentity;
   /** Current active evolved 3D sculpture edition — single source of truth for dynamic UI theming. */
