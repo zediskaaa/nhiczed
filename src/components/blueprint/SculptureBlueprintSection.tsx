@@ -1,5 +1,6 @@
 "use client";
 
+import { CaretUp } from "@phosphor-icons/react";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -10,6 +11,7 @@ import {
   OrthographicViewsDiagram,
 } from "@/components/blueprint/BlueprintDiagrams";
 import type { BlueprintFocusedRing } from "@/components/blueprint/BlueprintRingCanvas";
+import { smoothScrollToY } from "@/lib/smooth-scroll";
 
 const BlueprintRingCanvas = dynamic(
   () =>
@@ -32,16 +34,23 @@ const KEY_SPECIFICATIONS: KeySpecificationRow[] = [
   { label: "Finish", value: "Satin / High Polish" },
 ];
 
+export interface SculptureBlueprintSectionProps {
+  /** Smoothly returns the viewport back up to the Hero 3D Two-Ring Sculpture. */
+  onBackToRings?: () => void;
+}
+
 /**
  * Functional Blueprint-Inspired Concept Section — "The Intertwined Rings"
  * ----------------------------------------------------------------------------
- * Faithfully translates the architectural CAD concept sheet into a live,
- * responsive web presentation combining a real-time clockwise-flowing 3D GLSL
- * wireframe canvas, live-tracked ZED (Outer) / NHIC (Inner) callouts & design
- * intent, exact 3D orthographic views, continuous-flow motion diagram,
- * cutaway cross-section profile, and key specifications.
+ * Engineered to fit cleanly inside a single desktop viewport (no extra scrolling
+ * needed once opened) while stacking fluidly on smaller screens. Combines a
+ * real-time clockwise-flowing 3D GLSL wireframe canvas, live-tracked ZED (Outer)
+ * and NHIC (Inner) callouts, exact 3D orthographic views, continuous-flow motion
+ * diagram, cutaway cross-section profile, and key specifications.
  */
-export function SculptureBlueprintSection() {
+export function SculptureBlueprintSection({
+  onBackToRings,
+}: SculptureBlueprintSectionProps = {}) {
   const sectionRef = useRef<HTMLElement>(null);
   const outerLeaderRef = useRef<SVGPolylineElement>(null);
   const outerDotRef = useRef<SVGCircleElement>(null);
@@ -74,6 +83,14 @@ export function SculptureBlueprintSection() {
   const togglePin = (ring: "nhic" | "zed") => {
     setPinnedRing((current) => (current === ring ? null : ring));
   };
+
+  const handleReturnToRings = useCallback(() => {
+    if (onBackToRings) {
+      onBackToRings();
+    } else {
+      smoothScrollToY(0, 1080);
+    }
+  }, [onBackToRings]);
 
   // Zero-re-render live tracking of leader dots onto the clockwise-orbiting 3D rings
   const handleAnchorsFrame = useCallback(
@@ -112,15 +129,15 @@ export function SculptureBlueprintSection() {
       ref={sectionRef}
       id="concept-blueprint"
       aria-labelledby="blueprint-section-title"
-      className="blueprint-surface relative w-full overflow-hidden border-t border-[#84C2FF]/16 text-[#EBF5FF]"
+      className="blueprint-surface relative w-full lg:h-[100dvh] lg:min-h-[680px] overflow-hidden border-t border-[#84C2FF]/16 text-[#EBF5FF] flex flex-col"
     >
       {/* Silky top tonal bridge from the dark hero obsidian studio into the navy blueprint board */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-28"
+        className="pointer-events-none absolute inset-x-0 top-0 h-20"
         style={{
           background:
-            "linear-gradient(180deg, rgba(8, 10, 12, 0.92) 0%, rgba(5, 17, 38, 0) 100%)",
+            "linear-gradient(180deg, rgba(8, 10, 12, 0.88) 0%, rgba(5, 17, 38, 0) 100%)",
         }}
       />
 
@@ -135,28 +152,49 @@ export function SculptureBlueprintSection() {
       />
 
       <div
-        className="relative z-10 max-w-[1400px] mx-auto px-5 sm:px-9 lg:px-12 py-12 sm:py-16 lg:py-18 transition-all duration-[850ms]"
+        className="relative z-10 w-full flex-1 min-h-0 max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-10 py-8 sm:py-10 lg:py-5 xl:py-6 flex flex-col justify-between will-change-[opacity,transform] transition-all duration-[1050ms]"
         style={{
           transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
           opacity: isRevealed ? 1 : 0,
-          transform: isRevealed ? "translateY(0px)" : "translateY(16px)",
+          transform: isRevealed ? "translate3d(0, 0, 0)" : "translate3d(0, 24px, 0)",
         }}
       >
         {/* ================= TOP ARCHITECTURAL TITLE HEADER ================= */}
-        <header className="flex flex-wrap items-center justify-between gap-4 pb-6 lg:pb-8">
-          <p className="text-[13px] sm:text-[15px] font-light uppercase tracking-[0.34em] text-[#EDF6FF]">
-            NHIC <span className="text-[#85BEFA]/75 mx-0.5">&times;</span> ZED
-          </p>
+        <header className="shrink-0 flex flex-wrap items-center justify-between gap-3 pb-4 lg:pb-3">
+          <div className="flex items-center gap-4 sm:gap-5">
+            <p className="text-[13px] sm:text-[14.5px] font-light uppercase tracking-[0.34em] text-[#EDF6FF]">
+              NHIC <span className="text-[#85BEFA]/75 mx-0.5">&times;</span> ZED
+            </p>
+
+            <button
+              type="button"
+              onClick={handleReturnToRings}
+              aria-label="Back to the 3D Intertwined Rings"
+              className="group inline-flex items-center gap-2 min-h-[36px] px-3.5 sm:px-4 rounded-full text-[9.5px] sm:text-[10px] font-light uppercase tracking-[0.22em] text-[#CFE7FF] hover:text-white transition-all duration-300 cursor-pointer"
+              style={{
+                backgroundColor: "rgba(7, 25, 58, 0.62)",
+                border: "1px solid rgba(154, 206, 255, 0.36)",
+                backdropFilter: "blur(8px)",
+              }}
+            >
+              <CaretUp
+                size={12}
+                weight="light"
+                aria-hidden="true"
+                className="text-[#9FD0FF] transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:text-white"
+              />
+              <span>Back to Rings</span>
+            </button>
+          </div>
 
           <span
             aria-hidden="true"
-            className="hidden sm:block flex-1 h-px bg-[#8AC4FF]/22 mx-4 lg:mx-8"
+            className="hidden md:block flex-1 h-px bg-[#8AC4FF]/22 mx-4 lg:mx-8"
           />
 
           <div className="flex items-center gap-3.5">
-            <p className="text-[9.5px] sm:text-[10.5px] font-light uppercase tracking-[0.26em] text-[#8FB7E0]">
-              Signature Sculpture Concept{" "}
-              <span className="mx-1.5 text-[#75A6DA]/60">&mdash;</span> Option IV
+            <p className="text-[9.5px] sm:text-[10px] font-light uppercase tracking-[0.26em] text-[#8FB7E0]">
+              Signature Sculpture Concept
             </p>
             <span
               aria-hidden="true"
@@ -166,10 +204,10 @@ export function SculptureBlueprintSection() {
         </header>
 
         {/* ================= MAIN 3-COLUMN BLUEPRINT SHOWCASE ================= */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-6 items-center py-4 lg:py-8">
+        <div className="lg:flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-5 items-center py-3 lg:py-1">
           {/* LEFT PANEL: Main Concept Title & Short Editorial Description */}
           <div className="lg:col-span-3 flex flex-col items-start text-left order-1">
-            <p className="text-[10.5px] sm:text-[11px] font-normal uppercase tracking-[0.28em] leading-[1.7] text-[#9CC5ED]">
+            <p className="text-[10px] sm:text-[10.5px] font-normal uppercase tracking-[0.28em] leading-[1.65] text-[#9CC5ED]">
               Signature
               <br />
               Ring Sculpture
@@ -177,12 +215,12 @@ export function SculptureBlueprintSection() {
 
             <span
               aria-hidden="true"
-              className="w-8 h-px bg-[#9AD1FF]/75 my-5"
+              className="w-8 h-px bg-[#9AD1FF]/75 my-3.5 lg:my-4"
             />
 
             <h2
               id="blueprint-section-title"
-              className="text-[clamp(2.2rem,3.4vw,3.15rem)] font-extralight leading-[1.12] tracking-[-0.015em] text-[#EFF8FF]"
+              className="text-[clamp(1.95rem,2.85vw,2.85rem)] font-extralight leading-[1.1] tracking-[-0.015em] text-[#EFF8FF]"
             >
               The
               <br />
@@ -191,16 +229,16 @@ export function SculptureBlueprintSection() {
               Rings
             </h2>
 
-            <p className="mt-6 text-[13px] sm:text-[13.5px] font-light leading-[1.72] text-[#B7D2EE]/88 max-w-[290px]">
-              A unified sculpture of two interlocking rings&mdash;ZED embracing
-              NHIC within&mdash;moving in continuous orbital flow to express
-              support, balance, and shared growth.
+            <p className="mt-4 lg:mt-4 text-[12.5px] xl:text-[13px] font-light leading-[1.66] text-[#B7D2EE]/88 max-w-[280px]">
+              A unified sculpture of two interlocking rings, with ZED embracing
+              NHIC within, moving in continuous orbital flow to express support,
+              balance, and shared growth.
             </p>
           </div>
 
           {/* CENTER HERO: Real-Time 3D Blueprint Wireframe Canvas + Precision Drafting Overlay */}
-          <div className="lg:col-span-5 xl:col-span-6 relative flex items-center justify-center order-2">
-            <div className="relative w-full max-w-[590px] aspect-[1.22/1]">
+          <div className="lg:col-span-5 xl:col-span-6 relative flex items-center justify-center order-2 min-h-0">
+            <div className="relative w-full max-w-[460px] lg:max-w-[min(510px,52dvh)] xl:max-w-[min(550px,55dvh)] aspect-[1.22/1]">
               {/* Soft royal-cerulean radial aura strictly centered behind the wireframe rings */}
               <div
                 aria-hidden="true"
@@ -302,7 +340,7 @@ export function SculptureBlueprintSection() {
                 {/* Grounded Perspective Platform Ellipses Underneath the Sculpture */}
                 <ellipse
                   cx="296"
-                  cy="432"
+                  cy="436"
                   rx="222"
                   ry="20"
                   fill="none"
@@ -312,7 +350,7 @@ export function SculptureBlueprintSection() {
                 />
                 <ellipse
                   cx="296"
-                  cy="432"
+                  cy="436"
                   rx="156"
                   ry="13"
                   fill="none"
@@ -330,7 +368,7 @@ export function SculptureBlueprintSection() {
                 >
                   <polyline
                     ref={outerLeaderRef}
-                    points="124,72 146,72 184.2,118.8"
+                    points="124,72 146,72 190.4,124.2"
                     fill="none"
                     stroke="#D6ECFF"
                     strokeWidth={focusedRing === "zed" ? "1.35" : "0.95"}
@@ -338,8 +376,8 @@ export function SculptureBlueprintSection() {
                   />
                   <circle
                     ref={outerDotRef}
-                    cx="184.2"
-                    cy="118.8"
+                    cx="190.4"
+                    cy="124.2"
                     r={focusedRing === "zed" ? "4" : "3"}
                     fill="#F2F9FF"
                     filter="url(#bpDotGlow)"
@@ -355,7 +393,7 @@ export function SculptureBlueprintSection() {
                 >
                   <polyline
                     ref={innerLeaderRef}
-                    points="478,196 454,196 406.9,240.7"
+                    points="478,196 454,196 401.2,240.9"
                     fill="none"
                     stroke="#D6ECFF"
                     strokeWidth={focusedRing === "nhic" ? "1.35" : "0.95"}
@@ -363,8 +401,8 @@ export function SculptureBlueprintSection() {
                   />
                   <circle
                     ref={innerDotRef}
-                    cx="406.9"
-                    cy="240.7"
+                    cx="401.2"
+                    cy="240.9"
                     r={focusedRing === "nhic" ? "4" : "3"}
                     fill="#F2F9FF"
                     filter="url(#bpDotGlow)"
@@ -384,13 +422,13 @@ export function SculptureBlueprintSection() {
               <button
                 type="button"
                 aria-pressed={pinnedRing === "zed"}
-                aria-label="Highlight Outer Ring: ZED — Presence, support, and stability"
+                aria-label="Highlight Outer Ring: ZED, presence, support, and stability"
                 onClick={() => togglePin("zed")}
                 onMouseEnter={() => setHoveredRing("zed")}
                 onMouseLeave={() => setHoveredRing(null)}
                 onFocus={() => setHoveredRing("zed")}
                 onBlur={() => setHoveredRing(null)}
-                className="absolute z-20 top-[11%] left-[2%] sm:left-[4%] inline-flex items-center justify-center min-h-[34px] px-4 sm:px-5 rounded-full text-[11px] sm:text-[12px] font-light uppercase tracking-[0.26em] transition-all duration-300 cursor-pointer"
+                className="absolute z-20 top-[10.5%] left-[2%] sm:left-[4%] inline-flex items-center justify-center min-h-[32px] px-3.5 sm:px-4.5 rounded-full text-[10.5px] sm:text-[11px] font-light uppercase tracking-[0.26em] transition-all duration-300 cursor-pointer"
                 style={{
                   backgroundColor:
                     focusedRing === "zed"
@@ -416,13 +454,13 @@ export function SculptureBlueprintSection() {
               <button
                 type="button"
                 aria-pressed={pinnedRing === "nhic"}
-                aria-label="Highlight Inner Ring: NHIC — Perspective, growth, and identity"
+                aria-label="Highlight Inner Ring: NHIC, perspective, growth, and identity"
                 onClick={() => togglePin("nhic")}
                 onMouseEnter={() => setHoveredRing("nhic")}
                 onMouseLeave={() => setHoveredRing(null)}
                 onFocus={() => setHoveredRing("nhic")}
                 onBlur={() => setHoveredRing(null)}
-                className="absolute z-20 top-[36.5%] right-[1%] sm:right-[2%] inline-flex items-center justify-center min-h-[34px] px-4 sm:px-5 rounded-full text-[11px] sm:text-[12px] font-light uppercase tracking-[0.26em] transition-all duration-300 cursor-pointer"
+                className="absolute z-20 top-[36%] right-[1%] sm:right-[2%] inline-flex items-center justify-center min-h-[32px] px-3.5 sm:px-4.5 rounded-full text-[10.5px] sm:text-[11px] font-light uppercase tracking-[0.26em] transition-all duration-300 cursor-pointer"
                 style={{
                   backgroundColor:
                     focusedRing === "nhic"
@@ -447,13 +485,13 @@ export function SculptureBlueprintSection() {
           </div>
 
           {/* RIGHT PANEL: Concept / Design Intent */}
-          <div className="lg:col-span-4 xl:col-span-3 lg:border-l lg:border-[#8AC4FF]/18 lg:pl-7 flex flex-col order-3">
-            <h3 className="text-[11px] font-normal uppercase tracking-[0.26em] text-[#DFF0FF] pb-3.5 border-b border-[#8AC4FF]/22">
+          <div className="lg:col-span-4 xl:col-span-3 lg:border-l lg:border-[#8AC4FF]/18 lg:pl-6 flex flex-col order-3">
+            <h3 className="text-[10.5px] font-normal uppercase tracking-[0.26em] text-[#DFF0FF] pb-2.5 border-b border-[#8AC4FF]/22">
               Concept <span className="mx-1.5 text-[#7FB5EC]/70">/</span> Design
               Intent
             </h3>
 
-            {/* Outer Ring — ZED Intent Row */}
+            {/* Outer Ring · ZED Intent Row */}
             <button
               type="button"
               aria-pressed={pinnedRing === "zed"}
@@ -462,7 +500,7 @@ export function SculptureBlueprintSection() {
               onMouseLeave={() => setHoveredRing(null)}
               onFocus={() => setHoveredRing("zed")}
               onBlur={() => setHoveredRing(null)}
-              className="group w-full flex items-center gap-4 py-5 text-left border-b border-[#8AC4FF]/16 transition-colors duration-300 cursor-pointer rounded-sm"
+              className="group w-full flex items-center gap-3.5 py-3.5 xl:py-4 text-left border-b border-[#8AC4FF]/16 transition-colors duration-300 cursor-pointer rounded-sm"
             >
               <MiniRingBlueprintIcon
                 variant="outer"
@@ -470,20 +508,20 @@ export function SculptureBlueprintSection() {
               />
               <div>
                 <p
-                  className="text-[11px] font-medium uppercase tracking-[0.18em] transition-colors duration-300"
+                  className="text-[10.5px] font-medium uppercase tracking-[0.18em] transition-colors duration-300"
                   style={{
                     color: focusedRing === "zed" ? "#FFFFFF" : "#E5F3FF",
                   }}
                 >
-                  Outer Ring &mdash; ZED
+                  Outer Ring <span className="mx-1 text-[#7FB5EC]/75">&middot;</span> ZED
                 </p>
-                <p className="mt-1.5 text-[12.5px] sm:text-[13px] font-light leading-[1.6] text-[#A8C7E8]">
+                <p className="mt-1 text-[12px] xl:text-[12.5px] font-light leading-[1.55] text-[#A8C7E8]">
                   Symbolizes presence, support, and stability.
                 </p>
               </div>
             </button>
 
-            {/* Inner Ring — NHIC Intent Row */}
+            {/* Inner Ring · NHIC Intent Row */}
             <button
               type="button"
               aria-pressed={pinnedRing === "nhic"}
@@ -492,7 +530,7 @@ export function SculptureBlueprintSection() {
               onMouseLeave={() => setHoveredRing(null)}
               onFocus={() => setHoveredRing("nhic")}
               onBlur={() => setHoveredRing(null)}
-              className="group w-full flex items-center gap-4 py-5 text-left border-b border-[#8AC4FF]/16 transition-colors duration-300 cursor-pointer rounded-sm"
+              className="group w-full flex items-center gap-3.5 py-3.5 xl:py-4 text-left border-b border-[#8AC4FF]/16 transition-colors duration-300 cursor-pointer rounded-sm"
             >
               <MiniRingBlueprintIcon
                 variant="inner"
@@ -500,34 +538,34 @@ export function SculptureBlueprintSection() {
               />
               <div>
                 <p
-                  className="text-[11px] font-medium uppercase tracking-[0.18em] transition-colors duration-300"
+                  className="text-[10.5px] font-medium uppercase tracking-[0.18em] transition-colors duration-300"
                   style={{
                     color: focusedRing === "nhic" ? "#FFFFFF" : "#E5F3FF",
                   }}
                 >
-                  Inner Ring &mdash; NHIC
+                  Inner Ring <span className="mx-1 text-[#7FB5EC]/75">&middot;</span> NHIC
                 </p>
-                <p className="mt-1.5 text-[12.5px] sm:text-[13px] font-light leading-[1.6] text-[#A8C7E8]">
+                <p className="mt-1 text-[12px] xl:text-[12.5px] font-light leading-[1.55] text-[#A8C7E8]">
                   Symbolizes perspective, growth, and identity.
                 </p>
               </div>
             </button>
 
             {/* Together Synthesis */}
-            <p className="pt-5 text-[12.5px] sm:text-[13px] font-light leading-[1.72] text-[#B8D3EF]/90">
-              Together, the two rings move in a continuous, interconnected
-              orbit&mdash;where ZED&rsquo;s steady support creates space to grow,
-              and NHIC&rsquo;s evolving perspective brings renewed balance,
+            <p className="pt-3.5 xl:pt-4 text-[12px] xl:text-[12.5px] font-light leading-[1.64] text-[#B8D3EF]/90">
+              Together, the two rings move in a continuous, interconnected orbit
+              where ZED&rsquo;s steady support creates space to grow, and
+              NHIC&rsquo;s evolving perspective brings renewed balance,
               strength, and shared identity.
             </p>
           </div>
         </div>
 
         {/* ================= BOTTOM TECHNICAL DOCUMENTATION ROW ================= */}
-        <div className="mt-6 lg:mt-8 border-t border-[#8AC4FF]/22 pt-7 pb-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1.48fr_0.92fr_0.96fr_1.04fr] gap-y-9 md:gap-x-8 lg:gap-x-0">
+        <div className="shrink-0 mt-4 lg:mt-2 border-t border-[#8AC4FF]/22 pt-4 lg:pt-3.5 pb-4 lg:pb-3.5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1.44fr_0.88fr_0.92fr_1.16fr] gap-y-7 md:gap-x-8 lg:gap-x-0">
           {/* 1. ORTHOGRAPHIC VIEWS */}
-          <div className="lg:pr-7 flex flex-col">
-            <h3 className="text-[10.5px] font-normal uppercase tracking-[0.24em] text-[#D8ECFF] mb-4">
+          <div className="lg:pr-6 flex flex-col">
+            <h3 className="text-[10px] font-normal uppercase tracking-[0.24em] text-[#D8ECFF] mb-2.5">
               Orthographic Views
             </h3>
             <div className="flex-1 flex items-center">
@@ -536,8 +574,8 @@ export function SculptureBlueprintSection() {
           </div>
 
           {/* 2. MOTION DIAGRAM */}
-          <div className="lg:px-6 lg:border-l lg:border-[#8AC4FF]/16 flex flex-col">
-            <h3 className="text-[10.5px] font-normal uppercase tracking-[0.24em] text-[#D8ECFF] mb-4">
+          <div className="lg:px-5 lg:border-l lg:border-[#8AC4FF]/16 flex flex-col">
+            <h3 className="text-[10px] font-normal uppercase tracking-[0.24em] text-[#D8ECFF] mb-2.5">
               Motion Diagram
             </h3>
             <div className="flex-1 flex items-center justify-center">
@@ -546,8 +584,8 @@ export function SculptureBlueprintSection() {
           </div>
 
           {/* 3. CROSS-SECTION DETAIL */}
-          <div className="lg:px-6 lg:border-l lg:border-[#8AC4FF]/16 flex flex-col">
-            <h3 className="text-[10.5px] font-normal uppercase tracking-[0.24em] text-[#D8ECFF] mb-4">
+          <div className="lg:px-5 lg:border-l lg:border-[#8AC4FF]/16 flex flex-col">
+            <h3 className="text-[10px] font-normal uppercase tracking-[0.24em] text-[#D8ECFF] mb-2.5">
               Cross-Section Detail
             </h3>
             <div className="flex-1 flex items-center justify-center">
@@ -556,20 +594,20 @@ export function SculptureBlueprintSection() {
           </div>
 
           {/* 4. KEY SPECIFICATIONS */}
-          <div className="lg:pl-7 lg:border-l lg:border-[#8AC4FF]/16 flex flex-col">
-            <h3 className="text-[10.5px] font-normal uppercase tracking-[0.24em] text-[#D8ECFF] mb-4">
+          <div className="lg:pl-6 lg:border-l lg:border-[#8AC4FF]/16 flex flex-col">
+            <h3 className="text-[10px] font-normal uppercase tracking-[0.24em] text-[#D8ECFF] mb-2.5">
               Key Specifications
             </h3>
-            <dl className="divide-y divide-[#8AC4FF]/16 border-t border-b border-[#8AC4FF]/20 text-[11.5px] sm:text-[12px]">
+            <dl className="divide-y divide-[#8AC4FF]/16 border-t border-b border-[#8AC4FF]/20 text-[11px] xl:text-[11.5px]">
               {KEY_SPECIFICATIONS.map((spec) => (
                 <div
                   key={spec.label}
-                  className="py-2.5 flex items-baseline justify-between gap-4"
+                  className="py-1.5 xl:py-2 flex items-baseline justify-between gap-3"
                 >
                   <dt className="font-light text-[#9EC1E6] shrink-0">
                     {spec.label}
                   </dt>
-                  <dd className="font-normal text-[#E7F4FF] text-right tabular-nums">
+                  <dd className="font-normal text-[#E7F4FF] text-right tabular-nums whitespace-nowrap">
                     {spec.value}
                   </dd>
                 </div>
@@ -579,21 +617,21 @@ export function SculptureBlueprintSection() {
         </div>
 
         {/* ================= BOTTOM ARCHITECTURAL TITLE BLOCK FOOTER ================= */}
-        <footer className="border-t border-[#8AC4FF]/20 pt-4 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5 min-w-0">
+        <footer className="shrink-0 border-t border-[#8AC4FF]/20 pt-2.5 lg:pt-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <span
               aria-hidden="true"
-              className="text-[11px] font-light tracking-[0.18em] text-[#8AC4FF]/70 select-none"
+              className="text-[10.5px] font-light tracking-[0.18em] text-[#8AC4FF]/70 select-none"
             >
               ///
             </span>
-            <p className="text-[9px] sm:text-[10px] font-light uppercase tracking-[0.22em] text-[#85AED9] truncate">
-              NHIC &times; ZED &nbsp;&mdash;&nbsp; Intertwined Rings
-              <span className="mx-2.5 text-[#75A6DA]/45">|</span>
-              Signature Sculpture Concept
+            <p className="text-[8.5px] sm:text-[9.5px] font-light uppercase tracking-[0.22em] text-[#85AED9] truncate">
+              NHIC &times; ZED
+              <span className="mx-2 text-[#75A6DA]/45">|</span>
+              Intertwined Rings
               <span className="hidden sm:inline">
-                <span className="mx-2.5 text-[#75A6DA]/45">|</span>
-                Option IV
+                <span className="mx-2 text-[#75A6DA]/45">|</span>
+                Signature Sculpture Concept
               </span>
             </p>
           </div>
@@ -603,7 +641,23 @@ export function SculptureBlueprintSection() {
             className="hidden md:block flex-1 h-px bg-[#8AC4FF]/16 mx-4"
           />
 
-          <BlueprintEmblemMark />
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={handleReturnToRings}
+              aria-label="Scroll smoothly back up to the 2 Rings"
+              className="group inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-full text-[8.5px] sm:text-[9px] font-light uppercase tracking-[0.22em] text-[#9BC4EE] hover:text-[#EFF8FF] transition-colors duration-300 cursor-pointer"
+            >
+              <CaretUp
+                size={11}
+                weight="light"
+                aria-hidden="true"
+                className="transition-transform duration-300 group-hover:-translate-y-0.5"
+              />
+              <span>Back to Rings</span>
+            </button>
+            <BlueprintEmblemMark />
+          </div>
         </footer>
       </div>
     </section>

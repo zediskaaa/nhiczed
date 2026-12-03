@@ -31,6 +31,11 @@ import type { PersistedMilestoneGuessRecord } from "@/guess/types";
 import { useTimepieceState } from "@/hooks/useTimepieceState";
 import { cinematicAudio } from "@/lib/cinematic-audio";
 import {
+  cancelSmoothScroll,
+  smoothScrollToElement,
+  smoothScrollToY,
+} from "@/lib/smooth-scroll";
+import {
   breakDownSeconds,
   type MilestoneIdentity,
 } from "@/lib/timepiece-engine";
@@ -547,10 +552,23 @@ export function MilestoneExperience() {
 
   useEffect(() => {
     return () => {
+      cancelSmoothScroll();
       if (gracefulCloseTimerRef.current) {
         clearTimeout(gracefulCloseTimerRef.current);
       }
     };
+  }, []);
+
+  const handleScrollToConcept = useCallback(
+    (e: React.MouseEvent<HTMLAnchorElement>) => {
+      e.preventDefault();
+      smoothScrollToElement("concept-blueprint", 1080);
+    },
+    []
+  );
+
+  const handleBackToRings = useCallback(() => {
+    smoothScrollToY(0, 1080);
   }, []);
 
   // Dev Studio Callbacks
@@ -843,18 +861,24 @@ export function MilestoneExperience() {
       >
         <a
           href="#concept-blueprint"
+          onClick={handleScrollToConcept}
           tabIndex={isCinematicHudHidden ? -1 : 0}
-          aria-label="Scroll to Sculpture Blueprint Concept"
-          className="inline-flex flex-col items-center gap-1 min-h-[44px] px-4 justify-center text-[9.5px] font-light uppercase tracking-[0.28em] text-[var(--text-muted)]/55 hover:text-[var(--text-primary)]/90 transition-colors duration-300"
+          aria-label="Scroll smoothly to Sculpture Blueprint Concept"
+          className="group inline-flex flex-col items-center gap-1 min-h-[44px] px-5 justify-center text-[9.5px] font-light uppercase tracking-[0.28em] text-[var(--text-muted)]/60 hover:text-[var(--text-primary)]/95 transition-colors duration-300 cursor-pointer"
         >
           <span>Concept</span>
-          <CaretDown size={12} weight="light" aria-hidden="true" />
+          <CaretDown
+            size={12}
+            weight="light"
+            aria-hidden="true"
+            className="transition-transform duration-300 group-hover:translate-y-0.5"
+          />
         </a>
       </div>
       </section>
 
       {/* Functional Blueprint-Inspired Concept Section — "The Intertwined Rings" */}
-      <SculptureBlueprintSection />
+      <SculptureBlueprintSection onBackToRings={handleBackToRings} />
 
       {/* Luxury Guess the Color Experience (First reveal only, conceals upcoming edition) */}
       <GuessColorOverlay

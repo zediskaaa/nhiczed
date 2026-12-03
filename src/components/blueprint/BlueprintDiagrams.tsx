@@ -335,7 +335,7 @@ export function OrthographicViewsDiagram() {
     <div className="w-full">
       <svg
         viewBox="0 0 430 162"
-        className="w-full h-auto overflow-visible"
+        className="w-full h-auto max-h-[126px] xl:max-h-[144px] overflow-visible"
         role="img"
         aria-label="Orthographic engineering projections: Front View (240mm by 200mm), Side View (90mm depth), and Top View (240mm width)"
       >
@@ -544,7 +544,7 @@ export function MotionFlowDiagram() {
     <div className="flex flex-col items-center">
       <svg
         viewBox="0 0 180 144"
-        className="w-full max-w-[184px] h-auto overflow-visible"
+        className="w-full max-w-[146px] xl:max-w-[166px] h-auto overflow-visible"
         role="img"
         aria-label="Motion diagram illustrating continuous orbital flow between the outer and inner rings"
       >
@@ -581,8 +581,8 @@ export function MotionFlowDiagram() {
           strokeOpacity="0.45"
         />
 
-        {/* Curved Motion Direction Arrows (slow restrained breathing) */}
-        <g className="animate-blueprint-breathe">
+        {/* Curved Motion Direction Arrows (fixed architectural CAD diagram) */}
+        <g>
           <path
             d="M 102 14 A 58 58 0 0 1 138 35"
             fill="none"
@@ -599,13 +599,8 @@ export function MotionFlowDiagram() {
           />
         </g>
 
-        {/* Exact Projected Interlocked CAD Sculpture flowing continuously clockwise */}
-        <g
-          className="animate-blueprint-orbit-cw"
-          style={{ transformOrigin: "90px 72px" }}
-        >
-          <ProjectedWireframeGroup runs={MOTION_RUNS} filterId="bpMotionGlow" />
-        </g>
+        {/* Fixed Exact Projected Interlocked CAD Sculpture */}
+        <ProjectedWireframeGroup runs={MOTION_RUNS} filterId="bpMotionGlow" />
       </svg>
 
       <div className="mt-1.5 text-center">
@@ -629,7 +624,7 @@ export function CrossSectionDetailDiagram() {
     <div className="flex flex-col items-center w-full">
       <svg
         viewBox="0 0 215 144"
-        className="w-full max-w-[220px] h-auto overflow-visible"
+        className="w-full max-w-[180px] xl:max-w-[205px] h-auto overflow-visible"
         role="img"
         aria-label="Cross-section profile detail Section A-A: Outer Ring thickness 8 millimeters, Inner Ring thickness 5 millimeters"
       >

@@ -27,8 +27,8 @@ export interface BlueprintRingCanvasProps {
 
 /** Shared camera constants so SVG callout leader anchors project 1:1 onto the 3D CAD rings. */
 export const BLUEPRINT_CAMERA_FOV_DEG = 36;
-export const BLUEPRINT_CAMERA_Z_DESKTOP = 10.65;
-export const BLUEPRINT_CAMERA_Z_MOBILE = 12.6;
+export const BLUEPRINT_CAMERA_Z_DESKTOP = 11.25;
+export const BLUEPRINT_CAMERA_Z_MOBILE = 13.0;
 export const BLUEPRINT_CAMERA_Y = 0.04;
 
 const SVG_W = 600;
