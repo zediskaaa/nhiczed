@@ -1042,6 +1042,70 @@ class CinematicSoundEngine {
       osc.stop(t + item.delay + item.dur + 0.08);
     }
   }
+
+  /**
+   * Subtle, intimate metallic ring resonance when clicking NHIC, ZED, or & in the wordmark.
+   */
+  public playRingTouchChime(
+    target: "zed" | "nhic" | "both",
+    edition: SculptureEdition
+  ): void {
+    if (this.muted) return;
+    if (!this.ctx || !this.dryBus || !this.wetSendBus) {
+      if (!this.unlock() || !this.ctx || !this.dryBus || !this.wetSendBus) {
+        return;
+      }
+    }
+    if (this.ctx.state !== "running") {
+      void this.ctx.resume();
+    }
+
+    const ctx = this.ctx;
+    const profile = resolveSoundProfileForEdition(edition);
+    const t = ctx.currentTime + 0.008;
+
+    const voice = ctx.createGain();
+    voice.gain.setValueAtTime(1.0, t);
+    voice.connect(this.dryBus);
+
+    const wet = ctx.createGain();
+    wet.gain.setValueAtTime(0.46, t);
+    voice.connect(wet);
+    wet.connect(this.wetSendBus);
+
+    const notes =
+      target === "zed"
+        ? [
+            { freq: profile.rootHz * 2.0, amp: 0.038, delay: 0, dur: 1.45 },
+            { freq: profile.rootHz * 3.0, amp: 0.022, delay: 0.05, dur: 1.35 },
+          ]
+        : target === "nhic"
+          ? [
+              { freq: profile.rootHz * 3.0, amp: 0.034, delay: 0, dur: 1.45 },
+              { freq: profile.rootHz * 4.5, amp: 0.02, delay: 0.05, dur: 1.35 },
+            ]
+          : [
+              { freq: profile.rootHz * 2.0, amp: 0.032, delay: 0, dur: 1.6 },
+              { freq: profile.rootHz * 3.0, amp: 0.028, delay: 0.06, dur: 1.6 },
+              { freq: profile.rootHz * 4.0, amp: 0.02, delay: 0.12, dur: 1.5 },
+            ];
+
+    for (const item of notes) {
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(item.freq, t + item.delay);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + item.delay);
+      g.gain.linearRampToValueAtTime(item.amp, t + item.delay + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + item.delay + item.dur);
+
+      osc.connect(g);
+      g.connect(voice);
+      osc.start(t + item.delay);
+      osc.stop(t + item.delay + item.dur + 0.06);
+    }
+  }
 }
 
 export const cinematicAudio = new CinematicSoundEngine();

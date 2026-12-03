@@ -5,7 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SpeakerHigh, SpeakerSlash } from "@phosphor-icons/react";
 import { CelebrationModal } from "@/components/celebration/CelebrationModal";
 import { GuessColorOverlay } from "@/components/guess/GuessColorOverlay";
-import type { SculptureSequenceCommand } from "@/components/three/IntertwinedRingsScene";
+import type {
+  RingGlowCommand,
+  SculptureSequenceCommand,
+} from "@/components/three/IntertwinedRingsScene";
 import { CelebrateCrownButton } from "@/components/timepiece/CelebrateCrownButton";
 import { CountdownReadout } from "@/components/timepiece/CountdownReadout";
 import { MILESTONE_CONFIG } from "@/config/milestone.config";
@@ -84,8 +87,26 @@ export function MilestoneExperience() {
   const [isGuessOverlayOpen, setIsGuessOverlayOpen] = useState(false);
   const [guessStorageVersion, setGuessStorageVersion] = useState(0);
   const [hasEntranceHudRevealed, setHasEntranceHudRevealed] = useState(false);
+  const [ringGlowCommand, setRingGlowCommand] =
+    useState<RingGlowCommand | null>(null);
+  const [activeGlowingName, setActiveGlowingName] = useState<
+    "zed" | "nhic" | "both" | null
+  >(null);
   const [isDevStudioOpen, setIsDevStudioOpen] = useState(false);
   const [isAudioMuted, setIsAudioMuted] = useState(false);
+
+  const ringGlowCounterRef = useRef(0);
+  const wordmarkGlowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+
+  useEffect(() => {
+    return () => {
+      if (wordmarkGlowTimerRef.current) {
+        clearTimeout(wordmarkGlowTimerRef.current);
+      }
+    };
+  }, []);
 
   // Safety fallback so HUD always reveals even if WebGL is disabled/unavailable
   useEffect(() => {
@@ -294,6 +315,27 @@ export function MilestoneExperience() {
       }
     });
   }, []);
+
+  const handleIlluminateRing = useCallback(
+    (target: "zed" | "nhic" | "both") => {
+      if (isEvolutionActive || isGuessOverlayOpen || isModalOpen) return;
+      cinematicAudio.unlock();
+      cinematicAudio.playRingTouchChime(target, displayedEdition);
+      ringGlowCounterRef.current += 1;
+      setRingGlowCommand({
+        id: ringGlowCounterRef.current,
+        target,
+      });
+      setActiveGlowingName(target);
+      if (wordmarkGlowTimerRef.current) {
+        clearTimeout(wordmarkGlowTimerRef.current);
+      }
+      wordmarkGlowTimerRef.current = setTimeout(() => {
+        setActiveGlowingName(null);
+      }, 2100);
+    },
+    [isEvolutionActive, isGuessOverlayOpen, isModalOpen, displayedEdition]
+  );
 
   /**
    * Launches the complete Celebrate Again experience (only after initial reveal):
@@ -631,6 +673,7 @@ export function MilestoneExperience() {
           mode={snapshot.mode}
           activeEdition={displayedEdition}
           sequenceCommand={sequenceCommand}
+          ringGlowCommand={ringGlowCommand}
           isCelebratingModalOpen={isModalOpen || isGuessOverlayOpen}
           onEntranceHudReady={handleEntranceHudReady}
           onRevealReady={handleRevealReady}
@@ -638,13 +681,15 @@ export function MilestoneExperience() {
         />
       ) : null}
 
-      {/* Minimalist Upper-Left Wordmark (dissolves in cinematic state) & Discreet Upper-Right Mute Control */}
+      {/* Minimalist Upper-Left Interactive Wordmark (NHIC -> companion ring, ZED -> larger ring, & -> both) */}
       <header className="pointer-events-none relative z-10 w-full px-7 pt-6 sm:px-12 sm:pt-9 flex items-center justify-between">
         <h1
           ref={wordmarkRef}
           tabIndex={-1}
           aria-hidden={isCinematicHudHidden}
-          className="text-xs sm:text-[13px] font-medium uppercase tracking-[0.28em] text-[var(--text-primary)]/92 outline-none will-change-[opacity,transform,filter]"
+          className={`${
+            isCinematicHudHidden ? "pointer-events-none" : "pointer-events-auto"
+          } inline-flex items-center text-xs sm:text-[13px] font-medium uppercase tracking-[0.28em] text-[var(--text-primary)]/90 outline-none will-change-[opacity,transform,filter]`}
           style={{
             transitionProperty: "opacity, transform, filter",
             transitionDuration: isCinematicHudHidden ? "360ms" : "580ms",
@@ -655,7 +700,63 @@ export function MilestoneExperience() {
             visibility: isHudVisibilityRemoved ? "hidden" : "visible",
           }}
         >
-          {MILESTONE_CONFIG.brandCrest}
+          <button
+            type="button"
+            disabled={isCinematicHudHidden}
+            tabIndex={isCinematicHudHidden ? -1 : 0}
+            aria-label="Illuminate Nhic's ring"
+            onClick={() => handleIlluminateRing("nhic")}
+            className="py-2 -my-2 pr-1.5 uppercase tracking-[0.28em] transition-all duration-500 cursor-pointer hover:text-white rounded-sm"
+            style={{
+              color:
+                activeGlowingName === "nhic" || activeGlowingName === "both"
+                  ? "#FFFFFF"
+                  : undefined,
+              textShadow:
+                activeGlowingName === "nhic" || activeGlowingName === "both"
+                  ? `0 0 14px ${displayedEdition.evolutionEdgeColor}B3`
+                  : "none",
+            }}
+          >
+            NHIC
+          </button>
+          <button
+            type="button"
+            disabled={isCinematicHudHidden}
+            tabIndex={isCinematicHudHidden ? -1 : 0}
+            aria-label="Illuminate both rings"
+            onClick={() => handleIlluminateRing("both")}
+            className="py-2 -my-2 px-1 uppercase tracking-[0.28em] text-[var(--text-primary)]/68 hover:text-white transition-all duration-500 cursor-pointer rounded-sm"
+            style={{
+              color: activeGlowingName === "both" ? "#FFFFFF" : undefined,
+              textShadow:
+                activeGlowingName === "both"
+                  ? `0 0 14px ${displayedEdition.evolutionEdgeColor}B3`
+                  : "none",
+            }}
+          >
+            &amp;
+          </button>
+          <button
+            type="button"
+            disabled={isCinematicHudHidden}
+            tabIndex={isCinematicHudHidden ? -1 : 0}
+            aria-label="Illuminate Zed's ring"
+            onClick={() => handleIlluminateRing("zed")}
+            className="py-2 -my-2 pl-1.5 uppercase tracking-[0.28em] transition-all duration-500 cursor-pointer hover:text-white rounded-sm"
+            style={{
+              color:
+                activeGlowingName === "zed" || activeGlowingName === "both"
+                  ? "#FFFFFF"
+                  : undefined,
+              textShadow:
+                activeGlowingName === "zed" || activeGlowingName === "both"
+                  ? `0 0 14px ${displayedEdition.evolutionEdgeColor}B3`
+                  : "none",
+            }}
+          >
+            ZED
+          </button>
         </h1>
 
         <button

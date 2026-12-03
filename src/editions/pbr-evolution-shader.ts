@@ -39,6 +39,12 @@ export interface EvolutionShaderUniforms {
   uNextInlayWidth: { value: number };
   uPrevInlayRoughness: { value: number };
   uNextInlayRoughness: { value: number };
+  /** Personal ring touch glow intensity [0..1] (restrained Fresnel + sheen). */
+  uHighlightGlow: { value: number };
+  /** Traveling orbital sheen angle (radians) gliding smoothly around the ring. */
+  uHighlightSweep: { value: number };
+  /** Edition-harmonized highlight tint color. */
+  uHighlightColor: { value: THREE.Color };
 }
 
 export interface EvolvablePBRMaterialHandle {
@@ -99,6 +105,11 @@ export function createEvolvablePBRMaterial(
     uNextInlayWidth: { value: initialSpec.inlay.width },
     uPrevInlayRoughness: { value: initialSpec.inlay.roughness },
     uNextInlayRoughness: { value: initialSpec.inlay.roughness },
+    uHighlightGlow: { value: 0.0 },
+    uHighlightSweep: { value: 0.0 },
+    uHighlightColor: new THREE.Uniform(
+      new THREE.Color(initialSpec.attenuationOrSheenColor)
+    ),
   };
 
   const material = new THREE.MeshPhysicalMaterial({
@@ -114,7 +125,7 @@ export function createEvolvablePBRMaterial(
     envMapIntensity: initialSpec.envMapIntensity,
   });
 
-  material.customProgramCacheKey = () => "nhiczed-seamless-continuous-pbr-v3";
+  material.customProgramCacheKey = () => "nhiczed-seamless-continuous-pbr-v4";
 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -179,6 +190,9 @@ export function createEvolvablePBRMaterial(
         uniform float uNextInlayWidth;
         uniform float uPrevInlayRoughness;
         uniform float uNextInlayRoughness;
+        uniform float uHighlightGlow;
+        uniform float uHighlightSweep;
+        uniform vec3 uHighlightColor;
 
         varying vec3 vSculptLocalPos;
         varying vec3 vSculptWorldPos;
@@ -416,6 +430,21 @@ export function createEvolvablePBRMaterial(
           float band = exp(-pow((proj - uRevealSweep) / 0.14, 2.0));
           totalEmissiveRadiance += impactLightCol * (band * 0.22);
         }
+
+        // Personal Signature Ring Glow (ZED = larger outer ring, NHIC = intertwined companion ring)
+        // Restrained Fresnel rim luminescence + silky traveling 360° metallic light ribbon (never overdone)
+        if (uHighlightGlow > 0.001) {
+          vec3 hlViewDir = normalize(vViewPosition);
+          float hlNdotV = clamp(abs(dot(normalize(normal), hlViewDir)), 0.0, 1.0);
+          float hlFresnel = pow(max(0.0, 1.0 - hlNdotV), 2.15);
+
+          float angDiff = atan(sin(loopAng - uHighlightSweep), cos(loopAng - uHighlightSweep));
+          float glintRibbon = exp(-pow(angDiff / 0.72, 2.0));
+
+          vec3 hlTint = mix(uNextColor, uHighlightColor, 0.74);
+          float hlWeight = (0.075 + hlFresnel * 0.34 + glintRibbon * (0.14 + hlFresnel * 0.24)) * uHighlightGlow;
+          totalEmissiveRadiance += hlTint * hlWeight;
+        }
         `
       );
   };
@@ -502,6 +531,7 @@ export function createEvolvablePBRMaterial(
       uniforms.uImpactPulse.value = 0.0;
       uniforms.uMorphIntensity.value = 0.0;
       uniforms.uRevealSweep.value = -1.0;
+      uniforms.uHighlightColor.value.set(spec.attenuationOrSheenColor);
       applyScalarInterpolated(spec, spec, 1);
     },
   };

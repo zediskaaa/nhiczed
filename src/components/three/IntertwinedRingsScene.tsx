@@ -37,10 +37,17 @@ export interface SculptureSequenceCommand {
   openModalOnReveal?: boolean;
 }
 
+export interface RingGlowCommand {
+  id: number;
+  /** "zed" = larger primary Ring A; "nhic" = companion intertwined Ring B; "both" = both rings softly in harmony. */
+  target: "zed" | "nhic" | "both";
+}
+
 export interface IntertwinedRingsSceneProps {
   mode: CountdownMode;
   activeEdition: SculptureEdition;
   sequenceCommand: SculptureSequenceCommand | null;
+  ringGlowCommand?: RingGlowCommand | null;
   isCelebratingModalOpen: boolean;
   /** Fires once (~2.16s into initial opening) as the rings settle so the HUD enters cleanly. */
   onEntranceHudReady?: () => void;
@@ -374,6 +381,7 @@ export function IntertwinedRingsScene({
   mode,
   activeEdition,
   sequenceCommand,
+  ringGlowCommand = null,
   isCelebratingModalOpen,
   onEntranceHudReady,
   onEntranceComplete,
@@ -392,6 +400,7 @@ export function IntertwinedRingsScene({
     mode,
     activeEdition,
     sequenceCommand,
+    ringGlowCommand,
     isCelebratingModalOpen,
     onEntranceHudReady,
     onEntranceComplete,
@@ -404,6 +413,7 @@ export function IntertwinedRingsScene({
       mode,
       activeEdition,
       sequenceCommand,
+      ringGlowCommand,
       isCelebratingModalOpen,
       onEntranceHudReady,
       onEntranceComplete,
@@ -414,6 +424,7 @@ export function IntertwinedRingsScene({
     mode,
     activeEdition,
     sequenceCommand,
+    ringGlowCommand,
     isCelebratingModalOpen,
     onEntranceHudReady,
     onEntranceComplete,
@@ -513,11 +524,14 @@ export function IntertwinedRingsScene({
     const sculptureGroup = new THREE.Group();
     scene.add(sculptureGroup);
 
+    // Ring A (ZED) carries a subtly bolder outer sculptural proportion; Ring B (NHIC) is the sleeker interlocked companion
     const ringAMesh = new THREE.Mesh(ribbonGeometry, handleA.material);
+    ringAMesh.scale.setScalar(1.04);
     ringAMesh.castShadow = true;
     ringAMesh.receiveShadow = true;
 
     const ringBMesh = new THREE.Mesh(ribbonGeometry, handleB.material);
+    ringBMesh.scale.setScalar(0.96);
     ringBMesh.castShadow = true;
     ringBMesh.receiveShadow = true;
 
@@ -993,6 +1007,28 @@ export function IntertwinedRingsScene({
     let lastTimestamp = performance.now();
     let rafId: number | null = null;
 
+    // Personal Signature Ring Highlight Pulse State (ZED = Ring A, NHIC = Ring B)
+    let appliedRingGlowId = -1;
+    let zedGlowElapsed = -1;
+    let nhicGlowElapsed = -1;
+    const RING_GLOW_DURATION_SEC = 2.4;
+
+    const evalRingGlowEnvelope = (elapsedSec: number): { intensity: number; sweepRad: number } => {
+      if (elapsedSec < 0 || elapsedSec >= RING_GLOW_DURATION_SEC) {
+        return { intensity: 0, sweepRad: 0 };
+      }
+      const u = elapsedSec / RING_GLOW_DURATION_SEC;
+      // Silky 0.34s bloom -> warm poised hold -> graceful slow fade-out (never harsh or overdone)
+      const attack = Math.min(1, u / 0.14);
+      const smoothAttack = attack * attack * (3 - 2 * attack);
+      const decay = u <= 0.34 ? 1 : Math.pow(1 - (u - 0.34) / 0.66, 2.15);
+      const intensity = smoothAttack * decay;
+      // One graceful 360° metallic sheen ribbon gliding smoothly around the ring loop
+      const sweepEase = 1 - Math.pow(1 - u, 2.2);
+      const sweepRad = -Math.PI * 0.4 + sweepEase * Math.PI * 2.15;
+      return { intensity, sweepRad };
+    };
+
     const animate = (now: number) => {
       rafId = requestAnimationFrame(animate);
 
@@ -1004,12 +1040,29 @@ export function IntertwinedRingsScene({
         mode: activeMode,
         activeEdition: desiredEdition,
         sequenceCommand: desiredCmd,
+        ringGlowCommand: desiredRingGlow,
         isCelebratingModalOpen: modalOpen,
         onEntranceHudReady: entranceHudReadyCb,
         onEntranceComplete: entranceCompleteCb,
         onRevealReady: revealReadyCb,
         onSequenceComplete: completeCb,
       } = livePropsRef.current;
+
+      // Trigger personal signature ring glow when ZED, NHIC, or & is clicked in the wordmark
+      if (
+        desiredRingGlow &&
+        desiredRingGlow.id > appliedRingGlowId &&
+        !isTimelineActive &&
+        !isEntranceActive
+      ) {
+        appliedRingGlowId = desiredRingGlow.id;
+        if (desiredRingGlow.target === "zed" || desiredRingGlow.target === "both") {
+          zedGlowElapsed = 0;
+        }
+        if (desiredRingGlow.target === "nhic" || desiredRingGlow.target === "both") {
+          nhicGlowElapsed = 0;
+        }
+      }
 
       // Dispatch new command if received (strict monotonic id check prevents StrictMode duplicate starts)
       if (desiredCmd && desiredCmd.id > appliedCommandId) {
@@ -1188,6 +1241,29 @@ export function IntertwinedRingsScene({
       handleA.uniforms.uTime.value = shaderTime;
       handleB.uniforms.uTime.value = shaderTime;
       handleInner.uniforms.uTime.value = shaderTime;
+
+      // Update Signature Personal Ring Glow (ZED = Ring A, NHIC = Ring B)
+      if (isSequencePlaying || isEntranceActive) {
+        zedGlowElapsed = -1;
+        nhicGlowElapsed = -1;
+        handleA.uniforms.uHighlightGlow.value = 0;
+        handleB.uniforms.uHighlightGlow.value = 0;
+      } else {
+        if (zedGlowElapsed >= 0) {
+          zedGlowElapsed += dt;
+          if (zedGlowElapsed >= RING_GLOW_DURATION_SEC) zedGlowElapsed = -1;
+        }
+        if (nhicGlowElapsed >= 0) {
+          nhicGlowElapsed += dt;
+          if (nhicGlowElapsed >= RING_GLOW_DURATION_SEC) nhicGlowElapsed = -1;
+        }
+        const zedGlow = evalRingGlowEnvelope(zedGlowElapsed);
+        const nhicGlow = evalRingGlowEnvelope(nhicGlowElapsed);
+        handleA.uniforms.uHighlightGlow.value = zedGlow.intensity;
+        handleA.uniforms.uHighlightSweep.value = zedGlow.sweepRad;
+        handleB.uniforms.uHighlightGlow.value = nhicGlow.intensity;
+        handleB.uniforms.uHighlightSweep.value = nhicGlow.sweepRad;
+      }
 
       // Feed authoritative choreography offsets cleanly (Entrance OR Evolution, never competing!)
       if (isSequencePlaying) {
