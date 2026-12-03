@@ -206,7 +206,7 @@ class CinematicSoundEngine {
     if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(nextMuted ? 0 : 0.94, now, 0.035);
+      this.masterGain.gain.setTargetAtTime(nextMuted ? 0 : 1.0, now, 0.035);
     }
   }
 
@@ -418,48 +418,61 @@ class CinematicSoundEngine {
     }
     this.reverbBuffer = irBuf;
 
-    // 3. Mastering Chain: Sub-Rumble HPF -> Studio Presence EQ -> Dynamics Compressor -> Master Gain
+    // 3. Pro Mastering Chain:
+    //    Sub-Rumble HPF -> Warm Presence EQ (clarity on phone/iPad/laptop speakers) ->
+    //    Silky Air Shelf -> Clean Makeup Gain (+8.8 dB) -> Transparent Mastering Limiter -> Master Gain
     const hpf = ctx.createBiquadFilter();
     hpf.type = "highpass";
-    hpf.frequency.value = 28;
+    hpf.frequency.value = 32;
     hpf.Q.value = 0.7;
+
+    const presenceEq = ctx.createBiquadFilter();
+    presenceEq.type = "peaking";
+    presenceEq.frequency.value = 1500;
+    presenceEq.Q.value = 0.9;
+    presenceEq.gain.value = 2.8;
 
     const airShelf = ctx.createBiquadFilter();
     airShelf.type = "highshelf";
-    airShelf.frequency.value = 5200;
-    airShelf.gain.value = -2.0; // Tames any harsh digital highs
+    airShelf.frequency.value = 5600;
+    airShelf.gain.value = -1.2; // Keeps high chimes silky without harshness
 
-    const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -12;
-    compressor.knee.value = 14;
-    compressor.ratio.value = 4.2;
-    compressor.attack.value = 0.004;
-    compressor.release.value = 0.18;
+    const makeupGain = ctx.createGain();
+    makeupGain.gain.value = 2.75; // ~+8.8 dB clean level so audio is clear at 40-50% device volume
+
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -4.5;
+    limiter.knee.value = 8;
+    limiter.ratio.value = 10;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.14;
 
     const masterGain = ctx.createGain();
-    masterGain.gain.value = this.muted ? 0 : 0.94;
+    masterGain.gain.value = this.muted ? 0 : 1.0;
 
     const dryBus = ctx.createGain();
     dryBus.gain.value = 1.0;
 
     const wetSendBus = ctx.createGain();
-    wetSendBus.gain.value = 0.36;
+    wetSendBus.gain.value = 0.42;
 
     const convolver = ctx.createConvolver();
     convolver.buffer = this.reverbBuffer;
 
     const wetFilter = ctx.createBiquadFilter();
     wetFilter.type = "lowpass";
-    wetFilter.frequency.value = 3800;
+    wetFilter.frequency.value = 4000;
 
     dryBus.connect(hpf);
     wetSendBus.connect(convolver);
     convolver.connect(wetFilter);
     wetFilter.connect(hpf);
 
-    hpf.connect(airShelf);
-    airShelf.connect(compressor);
-    compressor.connect(masterGain);
+    hpf.connect(presenceEq);
+    presenceEq.connect(airShelf);
+    airShelf.connect(makeupGain);
+    makeupGain.connect(limiter);
+    limiter.connect(masterGain);
     masterGain.connect(ctx.destination);
 
     this.dryBus = dryBus;
@@ -884,7 +897,7 @@ class CinematicSoundEngine {
 
     const evolveGain = this.track(ctx.createGain());
     evolveGain.gain.setValueAtTime(0.0001, impactTime + 0.08);
-    evolveGain.gain.linearRampToValueAtTime(0.075, impactTime + evolveDur * 0.5);
+    evolveGain.gain.linearRampToValueAtTime(0.115, impactTime + evolveDur * 0.5);
     evolveGain.gain.exponentialRampToValueAtTime(0.0001, rippleTime + 0.45);
 
     evolveOsc.connect(evolveGain);
@@ -905,7 +918,7 @@ class CinematicSoundEngine {
       osc.frequency.setValueAtTime(profile.rootHz * 2 * resRatios[i], resolveTime);
 
       const g = this.track(ctx.createGain());
-      const peakAmp = i === 0 ? 0.075 : 0.05;
+      const peakAmp = i === 0 ? 0.115 : 0.08;
       g.gain.setValueAtTime(0.0001, resolveTime);
       g.gain.linearRampToValueAtTime(peakAmp, resolveTime + 0.16);
       g.gain.exponentialRampToValueAtTime(0.0001, endTime + 1.45);
@@ -924,52 +937,44 @@ class CinematicSoundEngine {
    * Phase 6: Restrained Luxury Audio Signature Synchronized Exactly to the Milestone Number Reveal (13 -> 14th).
    */
   public playMilestoneRevealSignature(edition: SculptureEdition): void {
-    if (this.muted) return;
-    if (!this.ctx || !this.dryBus || !this.wetSendBus) {
-      if (!this.unlock() || !this.ctx || !this.dryBus || !this.wetSendBus) {
-        return;
+    this.withRunningContext((ctx) => {
+      if (!this.dryBus || !this.wetSendBus) return;
+      const profile = resolveSoundProfileForEdition(edition);
+      const t = ctx.currentTime + 0.015;
+
+      const baseFreq = profile.rootHz * 4 * profile.chimeScale;
+      const voiceGain = ctx.createGain();
+      voiceGain.gain.setValueAtTime(1, t);
+      voiceGain.connect(this.dryBus);
+
+      const wet = ctx.createGain();
+      wet.gain.setValueAtTime(0.46, t);
+      voiceGain.connect(wet);
+      wet.connect(this.wetSendBus);
+
+      // Warm resonant foundation + delicate fifth harmonic bloom (zero arcade-beep harshness)
+      const tones = [
+        { freq: baseFreq, amp: 0.11, delay: 0, dur: 1.9 },
+        { freq: baseFreq * 1.5, amp: 0.078, delay: 0.08, dur: 2.1 },
+        { freq: baseFreq * 2.0, amp: 0.046, delay: 0.16, dur: 1.8 },
+      ];
+
+      for (const tone of tones) {
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(tone.freq, t + tone.delay);
+
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t + tone.delay);
+        g.gain.linearRampToValueAtTime(tone.amp, t + tone.delay + 0.024);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + tone.delay + tone.dur);
+
+        osc.connect(g);
+        g.connect(voiceGain);
+        osc.start(t + tone.delay);
+        osc.stop(t + tone.delay + tone.dur + 0.05);
       }
-    }
-    if (this.ctx.state !== "running") {
-      void this.ctx.resume().catch(() => {});
-    }
-
-    const ctx = this.ctx;
-    const profile = resolveSoundProfileForEdition(edition);
-    const t = ctx.currentTime + 0.015;
-
-    const baseFreq = profile.rootHz * 4 * profile.chimeScale;
-    const voiceGain = ctx.createGain();
-    voiceGain.gain.setValueAtTime(1, t);
-    voiceGain.connect(this.dryBus);
-
-    const wet = ctx.createGain();
-    wet.gain.setValueAtTime(0.46, t);
-    voiceGain.connect(wet);
-    wet.connect(this.wetSendBus);
-
-    // Warm resonant foundation + delicate fifth harmonic bloom (zero arcade-beep harshness)
-    const tones = [
-      { freq: baseFreq, amp: 0.07, delay: 0, dur: 1.9 },
-      { freq: baseFreq * 1.5, amp: 0.048, delay: 0.08, dur: 2.1 },
-      { freq: baseFreq * 2.0, amp: 0.026, delay: 0.16, dur: 1.8 },
-    ];
-
-    for (const tone of tones) {
-      const osc = ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(tone.freq, t + tone.delay);
-
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t + tone.delay);
-      g.gain.linearRampToValueAtTime(tone.amp, t + tone.delay + 0.024);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + tone.delay + tone.dur);
-
-      osc.connect(g);
-      g.connect(voiceGain);
-      osc.start(t + tone.delay);
-      osc.stop(t + tone.delay + tone.dur + 0.05);
-    }
+    });
   }
 
   /**
