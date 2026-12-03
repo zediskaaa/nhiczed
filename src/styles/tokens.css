@@ -1,0 +1,45 @@
+/* ==========================================================================
+   Nhic & Zed — Minimalist Sculptural 3D Design Tokens
+   Restrained Monochromatic Titanium & Silver Palette
+   ========================================================================== */
+
+:root {
+  /* Layer 1: Primitive Palette */
+  --primitive-near-black: #080A0C;
+  --primitive-graphite: #14181C;
+  --primitive-gunmetal: #30383D;
+  --primitive-titanium: #8B969C;
+  --primitive-silver: #C6CDD2;
+  --primitive-soft-white: #F0F2F4;
+
+  /* Layer 2: Semantic Tokens */
+  --surface-void: var(--primitive-near-black);
+  --surface-elevated: rgba(20, 24, 28, 0.72);
+  --surface-scrim: rgba(8, 10, 12, 0.82);
+
+  --text-primary: var(--primitive-soft-white);
+  --text-secondary: var(--primitive-silver);
+  --text-muted: var(--primitive-titanium);
+
+  --border-subtle: rgba(198, 205, 210, 0.16);
+  --border-glass: rgba(198, 205, 210, 0.28);
+  --border-glass-hover: rgba(240, 242, 244, 0.48);
+
+  /* Layer 3: Translucent Button & Interactive Tokens */
+  --btn-glass-bg: rgba(20, 24, 28, 0.34);
+  --btn-glass-bg-hover: rgba(48, 56, 61, 0.44);
+  --btn-glass-locked-bg: rgba(20, 24, 28, 0.22);
+  --btn-glass-locked-border: rgba(139, 150, 156, 0.16);
+  --focus-ring-color: var(--primitive-silver);
+
+  /* Motion Curves */
+  --ease-cinematic: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-mode="celebration"] {
+  --btn-glass-bg: rgba(48, 56, 61, 0.36);
+  --btn-glass-bg-hover: rgba(139, 150, 156, 0.22);
+  --border-glass: rgba(240, 242, 244, 0.36);
+  --border-glass-hover: rgba(240, 242, 244, 0.62);
+}

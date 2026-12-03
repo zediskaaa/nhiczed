@@ -1,0 +1,98 @@
+@import "tailwindcss";
+@import "../styles/tokens.css";
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    background-color: var(--surface-void);
+    color: var(--text-primary);
+    color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    min-height: 100dvh;
+    margin: 0;
+    background-color: var(--surface-void);
+    color: var(--text-primary);
+    font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+    overflow-x: hidden;
+  }
+
+  ::selection {
+    background: rgba(198, 205, 210, 0.22);
+    color: var(--primitive-soft-white);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: 4px;
+  }
+}
+
+/* Subtle dark studio vignette matching the reference atmosphere */
+.scene-backdrop {
+  background-color: var(--surface-void);
+  background-image: radial-gradient(
+    ellipse 58% 54% at 50% 50%,
+    rgba(48, 56, 61, 0.28) 0%,
+    rgba(20, 24, 28, 0.45) 48%,
+    rgba(8, 10, 12, 1) 86%
+  );
+}
+
+/* Crisp tabular geometric countdown typography */
+.countdown-digits {
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "cv01" 1;
+  text-shadow:
+    0 4px 28px rgba(8, 10, 12, 0.72),
+    0 1px 8px rgba(8, 10, 12, 0.65);
+}
+
+@keyframes digit-glide-in {
+  from {
+    opacity: 0.35;
+    transform: translateY(5px);
+    filter: blur(1.5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes scene-entrance {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-digit-tick {
+  animation: digit-glide-in 320ms var(--ease-smooth) forwards;
+}
+
+.animate-scene-entrance {
+  animation: scene-entrance 1100ms var(--ease-cinematic) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-digit-tick,
+  .animate-scene-entrance {
+    animation: none !important;
+  }
+}

@@ -54,3 +54,9 @@ If Python 3 is not installed on the machine, do not install it automatically —
 3. **Systematic Design Decisions:**
    - Use semantic design tokens (CSS custom properties / theme tokens for colors, spacing rhythm, radii, shadows, and typography) rather than ad-hoc hex values or magic pixel numbers.
    - Maintain clear visual hierarchy: clear heading progression (`h1` -> `h2` -> `h3`), consistent `4px`/`8px` spacing scale, and balanced whitespace.
+
+---
+
+## Git Commit Suggestions
+
+- Whenever code or project files are created or modified, **always** provide a ready-to-copy **Git Title** and **Git Description** at the end of your response.
