@@ -610,6 +610,35 @@ class CinematicSoundEngine {
     burstNoise.start(impactTime);
     burstNoise.stop(impactTime + 1.1);
 
+    // 3D: Expanding Energy-Ripple Stereo Wave Whoosh (tracks the multi-layered 3D ripple from impact -> resolve)
+    const rippleDur = Math.max(1.2, resolveTime - impactTime);
+    const rippleNoise = this.track(ctx.createBufferSource());
+    rippleNoise.buffer = this.noiseBuffer;
+    rippleNoise.loop = true;
+
+    const rippleBp = this.track(ctx.createBiquadFilter());
+    rippleBp.type = "bandpass";
+    rippleBp.Q.value = 3.2;
+    rippleBp.frequency.setValueAtTime(1950, impactTime + 0.02);
+    rippleBp.frequency.exponentialRampToValueAtTime(240, resolveTime);
+
+    const ripplePan = this.track(ctx.createStereoPanner());
+    ripplePan.pan.setValueAtTime(0.45, impactTime);
+    ripplePan.pan.linearRampToValueAtTime(-0.45, resolveTime);
+
+    const rippleGain = this.track(ctx.createGain());
+    rippleGain.gain.setValueAtTime(0.0001, impactTime);
+    rippleGain.gain.linearRampToValueAtTime(0.18, impactTime + 0.14);
+    rippleGain.gain.exponentialRampToValueAtTime(0.04, impactTime + rippleDur * 0.65);
+    rippleGain.gain.exponentialRampToValueAtTime(0.0001, resolveTime + 0.25);
+
+    rippleNoise.connect(rippleBp);
+    rippleBp.connect(ripplePan);
+    ripplePan.connect(rippleGain);
+    rippleGain.connect(sessionGain);
+    rippleNoise.start(impactTime);
+    rippleNoise.stop(resolveTime + 0.3);
+
     // ------------------------------------------------------------------------
     // Phase 4: Continuous Material Evolution Texture (flows organically from impact -> resolve)
     // ------------------------------------------------------------------------

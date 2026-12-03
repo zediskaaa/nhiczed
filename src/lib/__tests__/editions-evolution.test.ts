@@ -112,21 +112,34 @@ describe("Extensible 64-Edition Catalog & 6-Phase Evolution System", () => {
 
       const preImpact = mod.evaluateFrame(EVOLUTION_TIMING_CONSTANTS.IMPACT_NORM - 0.03);
       const atImpact = mod.evaluateFrame(EVOLUTION_TIMING_CONSTANTS.IMPACT_NORM + 0.02);
-      const midWave = mod.evaluateFrame(0.62);
+      const midWave = mod.evaluateFrame(0.6);
+      const finalRevealWindow = mod.evaluateFrame(0.87);
       const done = mod.evaluateFrame(1.0);
 
       expect(preImpact.cameraShakeIntensity).toBeGreaterThan(0.05);
       expect(preImpact.shaderWaveProgress).toBe(0);
+      expect(preImpact.cameraImpactImpulse).toBe(0);
       expect(atImpact.impactPulse).toBeGreaterThan(0);
+      expect(atImpact.cameraImpactImpulse).toBeGreaterThan(0.15);
+      expect(atImpact.rippleLightIntensity).toBeGreaterThan(0.5);
       expect(atImpact.shockwaveProgress).toBeGreaterThanOrEqual(0);
       expect(midWave.shaderWaveProgress).toBeGreaterThan(0.2);
       expect(midWave.shaderWaveProgress).toBeLessThan(0.95);
+
+      // Phase 5 unobstructed Final Reveal window (between RESOLVE_NORM=0.79 and REVEAL_READY_NORM=0.95)
+      // Ripple & wave fully resolved, upgraded material cleanly visible before Celebration Modal enters
+      expect(finalRevealWindow.shaderWaveProgress).toBeCloseTo(1, 5);
+      expect(finalRevealWindow.shockwaveProgress).toBe(-1);
+      expect(finalRevealWindow.rippleLightIntensity).toBeCloseTo(0, 5);
+      expect(finalRevealWindow.revealSweep).toBeGreaterThan(0);
 
       // Exact full 360° (2π) closure guarantees zero reverse-spin snap on ambient handoff
       expect(done.extraGroupYaw).toBeCloseTo(Math.PI * 2, 5);
       expect(done.shaderWaveProgress).toBeCloseTo(1, 5);
       expect(done.ringSeparationZ).toBeCloseTo(0, 5);
       expect(done.cameraShakeIntensity).toBe(0);
+      expect(done.cameraImpactImpulse).toBe(0);
+      expect(done.rippleLightIntensity).toBe(0);
     }
 
     // Verify continuous rewind cleanly reaches wave=0 without dead holds

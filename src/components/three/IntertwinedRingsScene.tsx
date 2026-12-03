@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import { createRefractiveRippleSystem } from "@/editions/energy-ripple-shader";
 import {
   EVOLUTION_STYLE_MODULES,
   EVOLUTION_TIMING_CONSTANTS,
@@ -448,6 +449,7 @@ export function IntertwinedRingsScene({
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
     let baseCameraZ = 7.45;
+    let smoothBaseCamZ = baseCameraZ;
     camera.position.set(0, 0, baseCameraZ);
     camera.lookAt(0, 0, 0);
 
@@ -532,19 +534,19 @@ export function IntertwinedRingsScene({
     const particlePoints = new THREE.Points(particleGeo, particleMat);
     sculptureGroup.add(particlePoints);
 
-    // Phase 5 Refined Expanding 3D Energy Shockwave Ring
-    const shockwaveGeo = new THREE.RingGeometry(1.9, 2.02, 96);
-    const shockwaveMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(initialEd.impactColor),
-      transparent: true,
-      opacity: 0,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const shockwaveMesh = new THREE.Mesh(shockwaveGeo, shockwaveMat);
-    shockwaveMesh.visible = false;
-    scene.add(shockwaveMesh);
+    // Multi-Layered 3D Volumetric Refractive Energy Ripple System (centered inside the rings)
+    const rippleSystem = createRefractiveRippleSystem(initialEd);
+    scene.add(rippleSystem.group);
+
+    // Dynamic Edition-Colored Core Light radiating from inside the sculpture during ripple release
+    const rippleCoreLight = new THREE.PointLight(
+      new THREE.Color(initialEd.evolutionEdgeColor),
+      0,
+      14,
+      1.6
+    );
+    rippleCoreLight.position.set(0, 0, 0.45);
+    scene.add(rippleCoreLight);
 
     // Grounded Contact Shadows beneath the sculpture
     const shadowGeo = new THREE.PlaneGeometry(3.9, 0.95);
@@ -623,6 +625,7 @@ export function IntertwinedRingsScene({
     };
 
     updateSize();
+    smoothBaseCamZ = baseCameraZ;
     const resizeObserver = new ResizeObserver(updateSize);
     resizeObserver.observe(container);
 
@@ -799,8 +802,8 @@ export function IntertwinedRingsScene({
       innerRingPivot.visible = ed.hasInnerSovereignRing;
       innerRingPivot.scale.setScalar(ed.hasInnerSovereignRing ? 1 : 0.001);
       particleMat.opacity = 0;
-      shockwaveMesh.visible = false;
-      shockwaveMat.opacity = 0;
+      rippleSystem.reset();
+      rippleCoreLight.intensity = 0;
       if (dimOverlayRef.current) dimOverlayRef.current.style.opacity = "0";
       updateAtmosphereDom(
         ed.atmosphere.centerGlowHex,
@@ -882,7 +885,8 @@ export function IntertwinedRingsScene({
       );
 
       particleMat.color.set(toEdition.evolutionEdgeColor);
-      shockwaveMat.color.set(toEdition.impactColor);
+      rippleSystem.setEditionPalette(toEdition);
+      rippleCoreLight.color.set(toEdition.evolutionEdgeColor);
       if (fromEdition.hasInnerSovereignRing || toEdition.hasInnerSovereignRing) {
         innerRingPivot.visible = true;
       }
@@ -1149,42 +1153,49 @@ export function IntertwinedRingsScene({
         particleMat.opacity = 0;
       }
 
-      // Phase 5 Expanding 3D Energy Shockwave Ring
-      if (isSequencePlaying && evoFrame.shockwaveProgress >= 0) {
-        const p = evoFrame.shockwaveProgress;
-        shockwaveMesh.visible = true;
-        const swScale = 0.72 + Math.pow(p, 0.72) * 1.65;
-        shockwaveMesh.scale.setScalar(swScale);
-        shockwaveMat.opacity = Math.sin(p * Math.PI) * 0.46;
+      // Multi-Layered 3D Refractive Energy Ripple & Synchronized Core Ring Illumination
+      if (isSequencePlaying && (evoFrame.shockwaveProgress >= 0 || evoFrame.impactPulse > 0.002)) {
+        rippleSystem.update(
+          evoFrame.shockwaveProgress,
+          evoFrame.impactPulse,
+          shaderTime,
+          physOut.groupQuaternion
+        );
+        rippleCoreLight.intensity = evoFrame.rippleLightIntensity * 6.2;
       } else {
-        shockwaveMesh.visible = false;
-        shockwaveMat.opacity = 0;
+        rippleSystem.reset();
+        rippleCoreLight.intensity *= Math.exp(-9 * dt);
       }
 
-      // Controlled Cinematic Noise-Based Camera Shake (strictly isolated to camera layer, NEVER physics bodies!)
-      const targetCamZ =
+      // Controlled Cinematic Noise-Based Camera Shake + Directional Impact Recoil Impulse (strictly camera layer)
+      const recoilZ = isSequencePlaying && !prefersCalmerMotion
+        ? evoFrame.cameraImpactImpulse * 0.36
+        : 0;
+      const targetBaseCamZ =
         baseCameraZ +
         smoothCamDolly +
         Math.sin(ambientPhase * 0.55) * 0.1 * motionScale;
-      camera.position.z += (targetCamZ - camera.position.z) * (1 - Math.exp(-5.0 * dt));
+      smoothBaseCamZ += (targetBaseCamZ - smoothBaseCamZ) * (1 - Math.exp(-5.4 * dt));
+      camera.position.z = smoothBaseCamZ + recoilZ;
 
       if (
         isSequencePlaying &&
-        evoFrame.cameraShakeIntensity > 0.003 &&
+        (evoFrame.cameraShakeIntensity > 0.003 || evoFrame.cameraImpactImpulse > 0.003) &&
         !prefersCalmerMotion
       ) {
-        // Smooth organic multi-octave harmonic noise (cinematic tremor, zero random frame snapping)
+        // Smooth organic multi-octave harmonic noise + crisp directional recoil impulse at impact
         const amp = evoFrame.cameraShakeIntensity * 0.105;
         const nx =
-          Math.sin(shaderTime * 29.0) * 0.52 +
-          Math.sin(shaderTime * 47.3 + 1.2) * 0.31 +
-          Math.cos(shaderTime * 71.1 + 2.4) * 0.17;
+          Math.sin(shaderTime * 27.0) * 0.52 +
+          Math.sin(shaderTime * 43.3 + 1.2) * 0.31 +
+          Math.cos(shaderTime * 67.1 + 2.4) * 0.17;
         const ny =
-          Math.cos(shaderTime * 31.7 + 0.7) * 0.52 +
-          Math.sin(shaderTime * 53.9 + 2.1) * 0.31 +
-          Math.cos(shaderTime * 67.3 + 0.4) * 0.17;
-        camera.position.x = nx * amp;
-        camera.position.y = ny * amp;
+          Math.cos(shaderTime * 29.7 + 0.7) * 0.52 +
+          Math.sin(shaderTime * 51.9 + 2.1) * 0.31 +
+          Math.cos(shaderTime * 63.3 + 0.4) * 0.17;
+        const impulseRecoil = evoFrame.cameraImpactImpulse * 0.085;
+        camera.position.x = nx * amp - impulseRecoil * 0.65;
+        camera.position.y = ny * amp + impulseRecoil * 0.5;
       } else {
         const settleAlpha = 1 - Math.exp(-7.5 * dt);
         camera.position.x *= 1 - settleAlpha;
@@ -1313,13 +1324,12 @@ export function IntertwinedRingsScene({
       ribbonGeometry.dispose();
       innerHaloGeometry.dispose();
       particleGeo.dispose();
-      shockwaveGeo.dispose();
+      rippleSystem.dispose();
       shadowGeo.dispose();
       handleA.material.dispose();
       handleB.material.dispose();
       handleInner.material.dispose();
       particleMat.dispose();
-      shockwaveMat.dispose();
       shadowMat.dispose();
       brushedTexture.dispose();
       shadowTexture.dispose();

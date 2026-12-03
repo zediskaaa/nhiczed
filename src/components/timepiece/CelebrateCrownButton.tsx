@@ -5,6 +5,7 @@ import { forwardRef, useCallback, useRef } from "react";
 interface CelebrateCrownButtonProps {
   isUnlocked: boolean;
   isSequenceBusy?: boolean;
+  isHidden?: boolean;
   hasPlayedThisSession: boolean;
   onActivate: () => void;
 }
@@ -13,7 +14,13 @@ export const CelebrateCrownButton = forwardRef<
   HTMLButtonElement,
   CelebrateCrownButtonProps
 >(function CelebrateCrownButton(
-  { isUnlocked, isSequenceBusy = false, hasPlayedThisSession, onActivate },
+  {
+    isUnlocked,
+    isSequenceBusy = false,
+    isHidden = false,
+    hasPlayedThisSession,
+    onActivate,
+  },
   forwardedRef
 ) {
   const localRef = useRef<HTMLButtonElement | null>(null);
@@ -43,7 +50,7 @@ export const CelebrateCrownButton = forwardRef<
     [isUnlocked, isSequenceBusy]
   );
 
-  const isDisabled = !isUnlocked || isSequenceBusy;
+  const isDisabled = !isUnlocked || isSequenceBusy || isHidden;
   const label = hasPlayedThisSession ? "Celebrate Again" : "Celebrate";
 
   if (isDisabled) {
@@ -52,7 +59,9 @@ export const CelebrateCrownButton = forwardRef<
         ref={setRefs}
         type="button"
         disabled
+        tabIndex={isHidden ? -1 : undefined}
         aria-disabled="true"
+        aria-hidden={isHidden || undefined}
         aria-label={
           isSequenceBusy
             ? `${label} (sequence in progress)`

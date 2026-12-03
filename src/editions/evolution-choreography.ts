@@ -10,18 +10,18 @@ export type EvolutionPhaseName =
   | "final-settlement"; // Phase 5: 0.84 - 1.00 (harmonic resolution & smooth landing at 2π ≡ 0)
 
 export const EVOLUTION_TIMING_CONSTANTS = {
-  /** Exact normalized point where Phase 3 Transformation Impact fires (synchronized with Web Audio). */
-  IMPACT_NORM: 0.39,
-  /** Exact normalized point where Phase 5 Final Resolution begins (synchronized with Web Audio). */
-  RESOLVE_NORM: 0.84,
-  /** Exact normalized point where Celebration Modal & Milestone Number Reveal glide in seamlessly. */
-  REVEAL_READY_NORM: 0.9,
-  /** Continuous reverse-rewind duration for Celebrate Again before seamlessly flowing into Phase 1. */
+  /** Exact normalized point where Phase 3 Transformation Impact & Refractive Ripple ignite (synced with Web Audio). */
+  IMPACT_NORM: 0.38,
+  /** Exact normalized point where Phase 4 continuous material & ripple finish, opening Phase 5 unobstructed Final Reveal. */
+  RESOLVE_NORM: 0.79,
+  /** Exact normalized point where Celebration Modal & Milestone Number Reveal enter AFTER the unobstructed reveal window. */
+  REVEAL_READY_NORM: 0.95,
+  /** Continuous reverse-rewind duration for Celebrate Again before flowing seamlessly into Phase 1. */
   REWIND_DURATION_SEC: 1.65,
-  /** Crisp, cinematic forward duration for monthly editions. */
-  STANDARD_FORWARD_SEC: 6.8,
-  /** Slightly grander forward duration for October 3 Sovereign Anniversary editions. */
-  ANNIVERSARY_FORWARD_SEC: 7.6,
+  /** Total forward shot duration for monthly editions (~7.4s gives clean unobstructed appreciation window). */
+  STANDARD_FORWARD_SEC: 7.4,
+  /** Total forward shot duration for October 3 Sovereign Anniversary editions. */
+  ANNIVERSARY_FORWARD_SEC: 8.2,
 } as const;
 
 export interface EvolutionFrameKinematics {
@@ -35,7 +35,11 @@ export interface EvolutionFrameKinematics {
   particleActivity: number;
   impactPulse: number;
   shockwaveProgress: number;
+  /** Controlled directional camera impulse at impact [0..1] (isolated to camera layer). */
+  cameraImpactImpulse: number;
   cameraShakeIntensity: number;
+  /** Dynamic edition-colored core point-light intensity illuminating the rings during ripple release. */
+  rippleLightIntensity: number;
   revealSweep: number;
   ringSeparationZ: number;
   sculptureScaleMultiplier: number;
@@ -110,61 +114,81 @@ function buildContinuousShotFrame(
   const imp = EVOLUTION_TIMING_CONSTANTS.IMPACT_NORM; // 0.39
   const res = EVOLUTION_TIMING_CONSTANTS.RESOLVE_NORM; // 0.84
 
-  // Phase 1 (0.00 -> 0.18): Smooth atmospheric dim & subsurface awakening
-  const environmentDim = bellCurve(0.0, 0.32, 0.86, t) * 0.56;
-  const awakeningEnergy = bellCurve(0.0, 0.19, 0.44, t);
+  // Phase 1 (0.00 -> 0.18): Interface dissolves + smooth atmospheric dim & subsurface awakening
+  const environmentDim = bellCurve(0.0, 0.32, 0.82, t) * 0.56;
+  const awakeningEnergy = bellCurve(0.02, 0.19, 0.42, t);
 
-  // Phase 2 (0.18 -> 0.39): Continuous energy accumulation accelerating into impact
-  const accumulationEnergy = bellCurve(0.14, imp, 0.58, t);
+  // Phase 2 (0.14 -> 0.38): Continuous energy accumulation + brief pre-impact light pulse sweeping the rings
+  const accumulationEnergy = bellCurve(0.14, imp, 0.56, t);
 
-  // Progressive pre-evolution camera vibration (0.18 -> 0.39) -> Peak at Impact (0.39) -> Exponential decay
-  const buildupLocal = smoothstep(0.17, imp, t);
-  const buildupShake = t <= imp ? Math.pow(buildupLocal, 1.85) * 0.56 : 0;
-  const impactShake =
-    t >= imp - 0.005 && t <= 0.62
-      ? Math.exp(-Math.max(0, t - imp) * 16.0)
+  // Progressive smooth noise camera vibration (0.16 -> 0.38) -> Crisp Impact Peak (0.38) -> Smooth Damping Recovery
+  const buildupLocal = smoothstep(0.16, imp, t);
+  const buildupShake = t <= imp ? Math.pow(buildupLocal, 1.9) * 0.48 : 0;
+  const impactDecay =
+    t >= imp - 0.004 && t <= 0.64
+      ? Math.exp(-Math.max(0, t - imp) * 14.5)
       : 0;
   const cameraShakeIntensity = Math.min(
     1,
-    Math.max(buildupShake, impactShake) * tuning.shakePeak
+    Math.max(buildupShake, impactDecay) * tuning.shakePeak
   );
 
-  // Phase 3 (0.39 -> 0.47): Controlled transformation impact & 3D shockwave ring
-  const impactPulse = bellCurve(imp - 0.018, imp + 0.022, imp + 0.14, t);
-  const shockwaveProgress =
-    t >= imp && t <= imp + 0.25 ? smoothstep(imp, imp + 0.24, t) : -1;
+  // Crisp single directional recoil impulse right at Transformation Impact (strictly camera-layer)
+  const cameraImpactImpulse =
+    t >= imp && t <= imp + 0.16
+      ? Math.sin(smoothstep(imp, imp + 0.032, t) * Math.PI * 0.5) *
+        Math.exp(-(t - imp) * 24.0) *
+        tuning.shakePeak
+      : 0;
 
-  // Phase 4 (0.39 -> 0.84): Strictly monotonic continuous 3D spatial surface propagation
+  // Phase 3 & 4 (0.38 -> 0.78): Controlled Transformation Impact & Multi-Layered Refractive 3D Energy Ripple
+  const impactPulse = bellCurve(imp - 0.022, imp + 0.018, imp + 0.14, t);
+  const shockwaveProgress =
+    t >= imp && t <= res + 0.01 ? smoothstep(imp, res, t) : -1;
+
+  // Dynamic core light emitted by the expanding ripple illuminating the rings' inner bevels
+  const rippleLightIntensity =
+    impactPulse * 1.0 +
+    (shockwaveProgress >= 0 ? Math.sin(shockwaveProgress * Math.PI) * 0.58 : 0);
+
+  // Phase 4 (0.38 -> 0.79): Strictly monotonic continuous 3D surface evolution
   const shaderWaveProgress = smootherstep(imp, res, t);
 
-  // Smooth collision-safe dihedral opening & orbital particle emergence (one clean arc, never oscillating)
-  const physicalEnvelope = bellCurve(0.24, 0.56, 0.92, t);
+  // Smooth collision-safe dihedral opening & orbital particle emergence (dissipating before Phase 5 reveal)
+  const physicalEnvelope = bellCurve(0.22, 0.54, 0.86, t);
   const particleActivity =
-    bellCurve(0.22, 0.52, 0.86, t) * tuning.particlePeak + impactPulse * 0.28;
+    bellCurve(0.2, 0.5, 0.8, t) * tuning.particlePeak + impactPulse * 0.28;
 
-  // Phase 5 (0.84 -> 1.00): Final settlement & craftsmanship highlight sweep
-  const sweepLocal = smoothstep(0.81, 0.98, t);
-  const revealSweep = t >= 0.8 ? -0.55 + sweepLocal * 2.2 : -1;
+  // Phase 5 (0.79 -> 0.95): Unobstructed Final Reveal — craftsmanship highlight sweep glides across settled material
+  // Plus a brief pre-impact energy sweep right before ripple ignition (0.31 -> 0.38)
+  const preSweep =
+    t >= 0.3 && t <= imp + 0.01
+      ? -0.45 + smoothstep(0.3, imp, t) * 1.95
+      : -1;
+  const finalSweep =
+    t >= 0.79 ? -0.5 + smoothstep(0.79, 0.94, t) * 2.15 : -1;
+  const revealSweep = finalSweep > -0.95 ? finalSweep : preSweep;
 
-  // STRICTLY MONOTONIC 0 -> 2π*fullTurns continuous forward rotation (dy/dt > 0 everywhere in (0,1), ends cleanly at 0°)
-  const monotonicTurn = 0.72 * smootherstep(0.0, 1.0, t) + 0.28 * smoothstep(0.0, 1.0, t);
+  // STRICTLY MONOTONIC 0 -> 2π*fullTurns continuous forward rotation (finishes cleanly by t = 0.94)
+  const monotonicTurn =
+    0.72 * smootherstep(0.0, 0.95, t) + 0.28 * smoothstep(0.0, 0.95, t);
   const extraGroupYaw = monotonicTurn * Math.PI * 2 * tuning.fullTurns;
 
-  // Single smooth elevation arch (no up-down-up reversal!)
-  const extraGroupPitch = bellCurve(0.04, 0.44, 0.96, t) * tuning.pitchPeak;
+  // Single smooth elevation arch settling cleanly before unobstructed Phase 5 reveal
+  const extraGroupPitch = bellCurve(0.04, 0.42, 0.92, t) * tuning.pitchPeak;
 
-  // Continuous camera dolly arc: pulls slightly back for grandeur during buildup/evolution, settles gently home
+  // Continuous camera dolly arc: pulls back slightly for grandeur, gently moves in for unobstructed Final Reveal
   const cameraDollyOffsetZ =
-    bellCurve(0.06, 0.45, 0.92, t) * 0.46 -
-    bellCurve(0.76, 0.89, 1.0, t) * 0.18;
+    bellCurve(0.06, 0.42, 0.84, t) * 0.46 -
+    bellCurve(0.74, 0.88, 1.0, t) * 0.22;
 
   const lightBoost =
     1 -
     environmentDim * 0.16 +
     accumulationEnergy * 0.24 +
-    impactPulse * 0.86 +
-    physicalEnvelope * 0.18 +
-    bellCurve(0.82, 0.91, 1.0, t) * 0.22;
+    impactPulse * 0.9 +
+    physicalEnvelope * 0.16 +
+    bellCurve(0.79, 0.88, 0.97, t) * 0.22;
 
   return {
     phase,
@@ -177,7 +201,9 @@ function buildContinuousShotFrame(
     particleActivity: Math.min(1, particleActivity),
     impactPulse,
     shockwaveProgress,
+    cameraImpactImpulse,
     cameraShakeIntensity,
+    rippleLightIntensity,
     revealSweep,
     ringSeparationZ: physicalEnvelope * tuning.separationPeak,
     sculptureScaleMultiplier:
@@ -187,7 +213,7 @@ function buildContinuousShotFrame(
     ringTiltDelta: physicalEnvelope * tuning.tiltPeak,
     cameraDollyOffsetZ,
     lightBoost: Math.max(0.76, lightBoost),
-    innerRingReveal: smootherstep(imp + 0.05, res, t),
+    innerRingReveal: smootherstep(imp + 0.04, res, t),
   };
 }
 
@@ -212,7 +238,9 @@ export function evaluateRewindFrame(tNorm: number): EvolutionFrameKinematics {
     particleActivity: envelope * 0.32,
     impactPulse: 0,
     shockwaveProgress: -1,
+    cameraImpactImpulse: 0,
     cameraShakeIntensity: 0,
+    rippleLightIntensity: 0,
     revealSweep: -1,
     ringSeparationZ: envelope * 0.16,
     sculptureScaleMultiplier: 1 - envelope * 0.022,
@@ -498,7 +526,9 @@ export const IDLE_EVOLUTION_FRAME: EvolutionFrameKinematics = {
   particleActivity: 0,
   impactPulse: 0,
   shockwaveProgress: -1,
+  cameraImpactImpulse: 0,
   cameraShakeIntensity: 0,
+  rippleLightIntensity: 0,
   revealSweep: -1,
   ringSeparationZ: 0,
   sculptureScaleMultiplier: 1,

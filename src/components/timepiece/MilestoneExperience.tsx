@@ -70,6 +70,7 @@ export function MilestoneExperience() {
     useState<SculptureEdition | null>(null);
   const [sequenceCommand, setSequenceCommand] =
     useState<SculptureSequenceCommand | null>(null);
+  const [isEvolutionActive, setIsEvolutionActive] = useState(false);
   const [isReplaySequenceRunning, setIsReplaySequenceRunning] = useState(false);
   const [isDevStudioOpen, setIsDevStudioOpen] = useState(false);
   const [isAudioMuted, setIsAudioMuted] = useState(false);
@@ -105,6 +106,7 @@ export function MilestoneExperience() {
       playbackRate = 1.0
     ) => {
       commandCounterRef.current += 1;
+      setIsEvolutionActive(kind === "evolve" || kind === "replay-full");
       setSequenceCommand({
         id: commandCounterRef.current,
         kind,
@@ -375,6 +377,7 @@ export function MilestoneExperience() {
   const handleSequenceComplete = useCallback(
     (_commandId: number, kind: SculptureSequenceCommand["kind"]) => {
       setSequenceCommand(null);
+      setIsEvolutionActive(false);
       if (kind !== "replay-full") return;
       setIsReplaySequenceRunning(false);
     },
@@ -472,6 +475,22 @@ export function MilestoneExperience() {
     dispatchCommand("snap", calendarTargetEdition, calendarTargetEdition);
   }, [calendarTargetEdition, dispatchCommand]);
 
+  // Complete Cinematic HUD Isolation:
+  // Completely hides the countdown, heading, units, wordmark, and Celebrate button during ALL
+  // evolutions AND while the Celebration Modal is open (zero faint ghost text, zero focus/pointer leakage).
+  const isCinematicHudHidden = isEvolutionActive || isModalOpen;
+  const [isHudVisibilityRemoved, setIsHudVisibilityRemoved] = useState(false);
+
+  useEffect(() => {
+    if (isCinematicHudHidden) {
+      const hideTimer = setTimeout(() => {
+        setIsHudVisibilityRemoved(true);
+      }, 480);
+      return () => clearTimeout(hideTimer);
+    }
+    setIsHudVisibilityRemoved(false);
+  }, [isCinematicHudHidden]);
+
   const isCelebration = snapshot.mode === "celebration";
   const modalMilestone = lockedModalMilestone ?? snapshot.milestone;
   const modalCountdown = isCelebration ? snapshot.countdown : ZERO_COUNTDOWN;
@@ -494,12 +513,22 @@ export function MilestoneExperience() {
         onSequenceComplete={handleSequenceComplete}
       />
 
-      {/* Minimalist Upper-Left Wordmark & Discreet Upper-Right Mute Control */}
+      {/* Minimalist Upper-Left Wordmark (dissolves in cinematic state) & Discreet Upper-Right Mute Control */}
       <header className="pointer-events-none relative z-10 w-full px-7 pt-6 sm:px-12 sm:pt-9 flex items-center justify-between animate-scene-entrance">
         <h1
           ref={wordmarkRef}
           tabIndex={-1}
-          className="text-xs sm:text-[13px] font-medium uppercase tracking-[0.28em] text-[var(--text-primary)]/92 outline-none"
+          aria-hidden={isCinematicHudHidden}
+          className="text-xs sm:text-[13px] font-medium uppercase tracking-[0.28em] text-[var(--text-primary)]/92 outline-none will-change-[opacity,transform,filter]"
+          style={{
+            transitionProperty: "opacity, transform, filter",
+            transitionDuration: isCinematicHudHidden ? "360ms" : "580ms",
+            transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+            opacity: isCinematicHudHidden ? 0 : 1,
+            transform: isCinematicHudHidden ? "translateY(-8px)" : "translateY(0px)",
+            filter: isCinematicHudHidden ? "blur(6px)" : "blur(0px)",
+            visibility: isHudVisibilityRemoved ? "hidden" : "visible",
+          }}
         >
           {MILESTONE_CONFIG.brandCrest}
         </h1>
@@ -509,7 +538,7 @@ export function MilestoneExperience() {
           onClick={handleToggleMute}
           aria-pressed={isAudioMuted}
           aria-label={isAudioMuted ? "Unmute sound" : "Mute sound"}
-          className="pointer-events-auto inline-flex items-center justify-center min-w-[44px] min-h-[44px] -mr-2.5 rounded-full text-[var(--text-muted)]/65 hover:text-[var(--text-primary)] transition-colors duration-300 cursor-pointer"
+          className="pointer-events-auto inline-flex items-center justify-center min-w-[44px] min-h-[44px] -mr-2.5 rounded-full text-[var(--text-muted)]/60 hover:text-[var(--text-primary)] transition-colors duration-300 cursor-pointer"
         >
           {isAudioMuted ? (
             <SpeakerSlash size={16} weight="light" aria-hidden="true" />
@@ -519,32 +548,47 @@ export function MilestoneExperience() {
         </button>
       </header>
 
-      {/* Centered Floating Countdown & Translucent Celebrate CTA */}
+      {/* Centered Floating Countdown & Translucent Celebrate CTA — 100% Hidden & Non-Interactive During Evolution/Celebration */}
       <main
-        className={`pointer-events-none relative z-10 flex-1 flex flex-col items-center justify-center px-6 pb-12 sm:pb-16 transition-opacity duration-700 ${
-          !isHydrated
-            ? "opacity-0"
-            : isReplaySequenceRunning
-              ? "opacity-20"
-              : "opacity-100 animate-scene-entrance"
+        aria-hidden={isCinematicHudHidden}
+        className={`pointer-events-none relative z-10 flex-1 flex flex-col items-center justify-center px-6 pb-12 sm:pb-16 transition-opacity duration-500 ${
+          !isHydrated ? "opacity-0" : "opacity-100"
         }`}
+        style={{
+          visibility: isHudVisibilityRemoved ? "hidden" : "visible",
+        }}
       >
         <div className="flex flex-col items-center mt-6 sm:mt-8">
           <CountdownReadout
             mode={snapshot.mode}
             milestone={snapshot.milestone}
             countdown={snapshot.countdown}
+            isHidden={isCinematicHudHidden}
           />
 
           <div
             className={`${
-              isReplaySequenceRunning ? "pointer-events-none" : "pointer-events-auto"
-            } mt-9 sm:mt-12`}
+              isCinematicHudHidden || isReplaySequenceRunning
+                ? "pointer-events-none"
+                : "pointer-events-auto"
+            } mt-9 sm:mt-12 will-change-[opacity,transform,filter]`}
+            style={{
+              transitionProperty: "opacity, transform, filter",
+              transitionDuration: isCinematicHudHidden ? "360ms" : "600ms",
+              transitionDelay: isCinematicHudHidden ? "130ms" : "240ms",
+              transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+              opacity: isCinematicHudHidden ? 0 : 1,
+              transform: isCinematicHudHidden
+                ? "translateY(10px) scale(0.96)"
+                : "translateY(0px) scale(1)",
+              filter: isCinematicHudHidden ? "blur(8px)" : "blur(0px)",
+            }}
           >
             <CelebrateCrownButton
               ref={celebrateButtonRef}
               isUnlocked={snapshot.isCelebrateUnlocked}
-              isSequenceBusy={isReplaySequenceRunning}
+              isSequenceBusy={isReplaySequenceRunning || isEvolutionActive}
+              isHidden={isCinematicHudHidden}
               hasPlayedThisSession={hasPlayedCurrentMilestone}
               onActivate={handleCelebrateButtonClick}
             />
